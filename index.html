@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>INV Analytics Dashboard — Sep vs Okt 2026</title>
+<!DOCTYPE html><html lang="id"><head><meta charset="utf-8"><title>INV & LOG Analytics Dashboard — Sep vs Okt 2026</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <style>
@@ -46,11 +46,11 @@ let D;
 const SID='1pymfdzjA95Ec81-rGW-C8gypi-UWQsN7wz-mA2Yl3F4',BASE=Date.UTC(2026,8,1)/864e5,MNm=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
 const gv=async(n,tq)=>{const r=await fetch(`https://docs.google.com/spreadsheets/d/${SID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(n)}${tq?'&tq='+encodeURIComponent(tq):''}`);if(!r.ok)throw new Error(`${n}: HTTP ${r.status}`);const t=await r.text(),m=t.match(/setResponse\(([\s\S]*)\);?\s*$/);if(!m)throw new Error(`${n}: respons bukan data (cek izin berbagi sheet)`);const j=JSON.parse(m[1]);if(j.status==='error')throw new Error(`${n}: ${(j.errors||[{}])[0].message||'error'}`);return j.table.rows.map(r=>(r.c||[]).map(c=>c?c.v:null))};
 const pdt=v=>{if(typeof v!=='string')return null;const m=v.match(/^Date\((\d+),(\d+),(\d+)/);return m?Date.UTC(+m[1],+m[2],+m[3])/864e5:null};
-const num=v=>typeof v==='number'?v:(parseFloat(v)||0);
+const num=v=>{if(typeof v==='number')return v;if(v==null)return 0;let s=String(v).trim();if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');else if(/^-?\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');return parseFloat(s)||0};
 const nc=s=>{const u=String(s||'').trim().toUpperCase();return u.startsWith('BAHAN')?'Bahan':u.startsWith('KEMASAN')?'Kemasan':/^(PELENGKAP|PERLENGKAPAN|ALAT)/.test(u)?'Pelengkap':u==='BUAH'?'Buah':u==='WIP'?'WIP':null};
 const CATS=['Bahan','Kemasan','Pelengkap','Buah','WIP','Lainnya'];
 async function loadData(){
-const names=['GD','GTR','GR','STF','CP','Waste','SO Awal','SO Akhir','LOG-DL','LOG-ET','DT','COGS','Master'];
+const names=['GD','GTR','GR','STF','CP','Waste','SO Awal','SO Akhir','LOG-Reguler','LOG-Non Reguler','G-Sales','DT','COGS','Master'];
 const sq=(a,b)=>gv('SMU',`select A,B,C,D,E,F,G where A >= date '${a}' and A <= date '${b}'`);
 let X,warn='';try{const sm=Promise.all([sq('2026-09-01','2026-09-30'),sq('2026-10-01','2026-10-31')]).then(a=>a.flat()).catch(e=>{warn=' ⚠ SMU gagal dimuat: '+e.message;return[]});
 X=Object.fromEntries(await Promise.all(names.map(async n=>[n,await gv(n)])));X['SMU']=await sm;X['SMU_BB']=await gv('SMU','select K,L where K is not null').catch(e=>{warn+=' ⚠ Tabel Berat Bersih (SMU!K:L) gagal dimuat: '+e.message;return[]})}catch(e){
@@ -71,7 +71,9 @@ const d={};
 d.GD=T(GDr,{d:1,b:5,p:7,q:9,v:13,u:8},dd);d.GR=T(GRr,cg,dd);d.GRa=T(X['GR'],cg,dd);
 d.STFo=T(X['STF'],co(4),dd);d.STFi=T(X['STF'],co(5),dd);
 d.CP=T(X['CP'],{d:1,b:3,p:6,q:14,v:15,u:7},dd);
-d.W=T(X['Waste'],{d:1,b:2,p:7,q:9,u:8},dd,null,r=>num(r[9])*num(r[10]));
+d.W=T(X['Waste'],{d:1,b:2,p:7,q:9,u:8},dd,null,r=>num(r[11]||num(r[9])*num(r[10])));
+d.WK=T(X['Waste'],{d:1,b:2,p:7,q:15,u:8},dd,null,r=>num(r[16]));
+d.STFn=[...d.STFi,...d.STFo.map(a=>[a[0],a[1],a[2],-a[3],-a[4]])];
 const sc={d:1,b:2,p:3,q:7,u:5},sv=r=>num(r[7])*num(r[9]);
 d.SOa=T(X['SO Awal'],sc,so({'-1':0,29:1}),null,sv);d.SOe=T(X['SO Akhir'],sc,so({29:0,60:1}),null,sv);
 // SMU: kolom Qty Total sudah dibagi 'Berat Bersih' (tabel SKU di SMU!K:N) → ubah ke satuan Penerimaan produk:
@@ -92,11 +94,15 @@ const pcat=new Map;for(const[rows,pi,ci]of[[X['SMU'],2,3],[X['CP'],6,5],[X['SO A
 d.B=[...B.keys()];d.P=[...P.keys()];d.CAT=CATS;d.PC=d.P.map(p=>CATS.indexOf(pcat.get(p)||'Lainnya'));
 const am=new Map;for(const r of X['Master']){const b=String(r[0]||'').trim(),a=String(r[2]||'').trim();if(b&&a&&b!=='Branch'&&a!=='AM')am.set(b,a)}
 d.AM=[...new Set(am.values())].sort().concat('Tanpa AM');d.BA=d.B.map(b=>am.has(b)?d.AM.indexOf(am.get(b)):d.AM.length-1);
-d.COGS=X['COGS'].filter(r=>r[0]==='September'||r[0]==='Oktober').map(r=>[r[0]==='September'?0:1,String(r[1]).trim(),num(r[2]),num(r[8]),num(r[11])]);
+d.COGS=X['COGS'].filter(r=>r[0]==='September'||r[0]==='Oktober').map(r=>[r[0]==='September'?0:1,String(r[1]).trim(),num(r[2]),num(r[8]),num(r[11]),0,num(r[12])]);
+// Gross Sales dari sheet G-Sales (kolom Subtotal) per Branch per bulan
+const gsm=new Map;for(const r of X['G-Sales']){const t=pdt(r[0]);if(t==null)continue;const q=new Date(t*864e5);if(q.getUTCFullYear()!==2026||![8,9].includes(q.getUTCMonth()))continue;const k=(q.getUTCMonth()-8)+'|'+String(r[2]).trim();gsm.set(k,(gsm.get(k)||0)+num(r[5]))}
+d.COGS.forEach(r=>r[5]=gsm.get(r[0]+'|'+r[1])||0);
+d.GST=[0,0];gsm.forEach((v,k)=>d.GST[+k[0]]+=v);
 const veh=v=>{const s=String(v).toLowerCase();return s.includes('van')?'Van':s.includes('engkel')?'Engkel Box':s.includes('pickup')?'Small Pickup':s.includes('box')?'Small Box':s.includes('xl')?'Car XL':'Car'};
 const st=new Map;for(const r of X['DT']){const k=String(r[0]);if(!/^\d+$/.test(k))continue;let on=0,late=0;for(let i=15;i<25;i++){const s=String(r[i]||'').trim().toLowerCase();if(s==='on time')on++;else if(s==='terlambat'||s==='late')late++}st.set(k,[on,late])}
-d.DL=[];for(const r of X['LOG-DL']){if(!/^\d+$/.test(String(r[1])))continue;const bl=String(r[3]||'').trim().toLowerCase();let m=/^sep/.test(bl)?0:/^(okt|oct)/.test(bl)?1:null;if(m==null){const t=pdt(r[4]);if(t==null)continue;const q=new Date(t*864e5);if(q.getUTCFullYear()!==2026||![8,9].includes(q.getUTCMonth()))continue;m=q.getUTCMonth()-8}const s=st.get(String(r[1]))||[0,0];d.DL.push([m,String(r[0]||'').replace(' (lama)','').trim(),veh(r[2]),num(r[11]),s[0],s[1]])}
-d.ET=[];for(const r of X['LOG-ET']){const t=pdt(r[1]);if(t==null)continue;const m=new Date(t*864e5);d.ET.push([MNm[m.getUTCMonth()]+' '+m.getUTCFullYear(),String(r[3]),num(r[4]),num(r[6])])}
+d.DL=[];for(const r of X['LOG-Reguler']){if(!/^\d+$/.test(String(r[1])))continue;const bl=String(r[3]||'').trim().toLowerCase();let m=/^sep/.test(bl)?0:/^(okt|oct)/.test(bl)?1:null;if(m==null){const t=pdt(r[4]);if(t==null)continue;const q=new Date(t*864e5);if(q.getUTCFullYear()!==2026||![8,9].includes(q.getUTCMonth()))continue;m=q.getUTCMonth()-8}const s=st.get(String(r[1]))||[0,0];d.DL.push([m,String(r[0]||'').replace(' (lama)','').trim(),veh(r[2]),num(r[11]),s[0],s[1],num(r[14]),num(r[15])])}
+d.NR=[];for(const r of X['LOG-Non Reguler']){const t=pdt(r[1])??pdt(r[0]);if(t==null)continue;const q=new Date(t*864e5);if(q.getUTCFullYear()!==2026||![8,9].includes(q.getUTCMonth()))continue;d.NR.push([q.getUTCMonth()-8,q.getUTCDate(),String(r[2]||'').trim(),String(r[3]||'').trim(),num(r[4]),num(r[5]),num(r[6]),String(r[7]||'').trim()])}
 const n=new Date();return{d,msg:'Live dari Google Sheets · diperbarui '+n.toLocaleString('id-ID')+warn}}
 
 const $=s=>document.querySelector(s),MN=['Sep','Okt'];
@@ -105,7 +111,7 @@ const FW=[0,1].map(m=>(new Date(Date.UTC(2026,8+m,1)).getUTCDay()+6)%7),WD=['Sen
 const dom=d=>d<30?d+1:d-29,mo=d=>d<30?0:1,DIM=[30,31];
 const wpos=d=>dom(d)-1+FW[mo(d)],wd=d=>wpos(d)%7,wk=d=>Math.floor(wpos(d)/7)+1;
 const inP=d=>S.g==='M'||(S.g==='D'?dom(d)===S.pick:wk(d)===S.pick);
-let WH=[];const flt=(b,p)=>!WH[b]&&(S.br===''||b===+S.br)&&(S.pr===''||p===+S.pr)&&(S.am===''||D.BA[b]===+S.am)&&(S.cat===''||D.PC[p]===+S.cat);
+let WH=[];const flt=(b,p)=>!WH[b]&&(S.br===''||b===+S.br)&&(S.pr===''||p===+S.pr)&&(S.am===''||D.BA[b]===+S.am)&&(S.cat===''||D.PC[p]===+S.cat)&&(S.tab!=='sup'||D.PC[p]<3);
 const nf=(x,d=0)=>x==null||isNaN(x)?'–':x.toLocaleString('id-ID',{maximumFractionDigits:d});
 const fv=x=>{if(x==null||isNaN(x))return'–';const a=Math.abs(x);return a>=1e9?nf(x/1e9,2)+' M':a>=1e6?nf(x/1e6,1)+' jt':nf(x)};
 const qf=x=>nf(x,S.g==='M'?1:2),fm=x=>S.mode==='v'?fv(x):qf(x),pc=x=>x==null||isNaN(x)?'–':nf(x,1)+'%';
@@ -130,108 +136,170 @@ const table=(h,rows)=>`<div class="sc"><table><thead><tr>${h.map(x=>`<th>${x}</t
 const sum=(m,i)=>{let s=0;m.forEach(a=>s+=a[i]);return s};
 const tp=(arr,n)=>arr.slice(0,n);
 
+const PCT=(a,b)=>b>0?a/b*100:null,CK=['#3d8bd9','#7f6fd6','#2ea36b','#c9a227','#e8833a','#d9534f'];
+const bars=(id,labels,sets,extra)=>chart(id,Object.assign({type:'bar',data:{labels,datasets:sets}},extra||{}));
+const mo2=(cs,co,f,lbl)=>[{label:'Sep',data:f(0),backgroundColor:cs},{label:'Okt',data:f(1),backgroundColor:co}];
+
 function supply(){
 const k=K(),N=NM(),q=S.mode==='v'?1:0,fx=S.mode==='v'?fv:qf,U=S.mode==='v'?'Value (Rp)':'Qty';
-const TB={t:D.GTR,d:D.GD,r:D.GR,s:D.SMU,c:D.CP},ks=Object.keys(TB),LB={t:'GTR',d:'GD',r:'GR',s:'SMU',c:'CP'};
-const mk=v=>{const[t,d,r,s,c]=v;return{t,d,r,s,c,ssl:t?r/t*100:null,av:t?d/t*100:null}};
+const TB={t:D.GTR,d:D.GD,r:D.GR,i:D.STFi,o:D.STFo,s:D.SMU,c:D.CP},ks=Object.keys(TB),LB={t:'GTR',d:'GD',r:'GR',i:'STF Masuk',o:'STF Keluar',s:'SMU',c:'CP'};
+const DS={t:'(Request)',d:'(Supply dari Gudang)',r:'(Fulfill / Diterima)',i:'(Transfer masuk)',o:'(Transfer keluar)',s:'(Pemakaian)',c:'(Pembelian lokal)'};
+const mk=v=>{const o={};ks.forEach((j,n)=>o[j]=v[n]);const s=o.s;return{...o,ssl:PCT(o.r,o.t),av:PCT(o.d,o.t),pt:PCT(o.t,s),pd:PCT(o.d,s),pr:PCT(o.r,s),pcp:PCT(o.c,s)}};
 const R=[0,1].map(m=>Object.fromEntries(ks.map(j=>[j,agg(TB[j],gD(m),k)])));
 const keys=[...new Set(R.flatMap(o=>ks.flatMap(j=>[...o[j].keys()])))];
 const g=(m,x)=>mk(ks.map(j=>(R[m][j].get(x)||[0,0])[q])),T=m=>mk(ks.map(j=>sum(R[m][j],q)));
-const rows=keys.map(x=>({x,a:g(0,x),b:g(1,x)})).sort((u,v)=>v.b.t-u.b.t),t0=T(0),t1=T(1);
+const rows=keys.map(x=>({x,a:g(0,x),b:g(1,x)})).sort((u,v)=>v.b.t-u.b.t),t0=T(0),t1=T(1),TT=[t0,t1];
 const CA=[0,1].map(m=>Object.fromEntries(ks.map(j=>[j,agg(TB[j],gD(m),x=>D.PC[x[2]])]))),cg=(m,c)=>mk(ks.map(j=>(CA[m][j].get(c)||[0,0])[q]));
-const cats=D.CAT.map((n,c)=>c).filter(c=>[0,1].some(m=>ks.some(j=>(CA[m][j].get(c)||[0,0])[q])));
-const sp=(c,n)=>[...ks.map(j=>`<span class=${c}>${n} ${LB[j]}</span>`),`<span class=${c}>${n} SSL</span>`,`<span class=${c}>${n} GD/GTR</span>`];
-const cells=o=>`<td>${fx(o.t)}</td><td>${fx(o.d)}</td><td>${fx(o.r)}</td><td>${fx(o.s)}</td><td>${fx(o.c)}</td><td>${pc(o.ssl)}</td><td>${pc(o.av)}</td>`;
-const tr=trend(Object.values(TB)),wkT=tr.W?`<div class="c"><h2>Rekap Senin–Minggu · Minggu ${S.pick} (${U})</h2>${table(['Hari',...sp('S','Sep'),...sp('O','Okt')],tr.lb.map((l,s)=>'<tr><td>'+l+'</td>'+[0,1].map(m=>tr.h[m][s]?cells(mk(tr.o[m][s])):'<td colspan=7>–</td>').join('')+'</tr>'))}</div>`:'';
-$('#sup').innerHTML=`<p class="note">Periode: <b>${per()}</b> · Satuan: <b>${U}</b>${S.cat!==''?' · Kategori: <b>'+D.CAT[S.cat]+'</b>':''}. Alur: Outlet membuat <b>GTR</b> → Warehouse mengirim stok tersedia lewat <b>GD</b> → Outlet menerima <b>GR</b>. <b>SSL</b> = GR ÷ GTR; <b>GD/GTR</b> = ketersediaan gudang. <b>SMU</b> = pemakaian outlet, <b>CP</b> = pembelian lokal outlet. Value GTR memakai harga GD (via Transfer Number). Qty SMU = Qty Total × Berat Bersih ÷ faktor satuan Penerimaan (KG/PCS/PCK), sehingga sama satuannya dengan GR/GD/GTR. Hanya Outlet (Warehouse dikecualikan). Pada tampilan harian/mingguan, GTR memakai tanggal request sedangkan GD/GR memakai tanggal kirim/terima, sehingga SSL harian bisa &gt;100% bila pengiriman berasal dari request hari sebelumnya.</p>
-<div class="g">${ks.map(j=>kpi(LB[j]+(j==='t'?' (Request)':j==='d'?' (Supply)':j==='r'?' (Fulfill)':j==='s'?' (Pemakaian)':' (Pembelian)'),t0[j],t1[j],fx)).join('')}${kpi('SSL (GR/GTR)',t0.ssl,t1.ssl,pc)}${kpi('Ketersediaan (GD/GTR)',t0.av,t1.av,pc)}</div>
-<div class="g2"><div class="c"><h2>SSL — Top 12 ${DN()} (by GTR Okt)</h2><div class="cv"><canvas id="c1"></canvas></div></div>
-<div class="c"><h2>${tr.W?'Tren SSL Senin–Minggu (Minggu '+S.pick+')':'Tren harian SSL (tgl 1–31)'}</h2><div class="cv"><canvas id="c2"></canvas></div></div>
-<div class="c"><h2>GTR · GD · GR vs SMU · CP per Kategori — Sep (${U})</h2><div class="cv"><canvas id="c3"></canvas></div></div>
-<div class="c"><h2>GTR · GD · GR vs SMU · CP per Kategori — Okt (${U})</h2><div class="cv"><canvas id="c4"></canvas></div></div></div>
+const cats=[0,1,2].filter(c=>[0,1].some(m=>ks.some(j=>(CA[m][j].get(c)||[0,0])[q])));
+const PH=['SSL (GR/GTR)','GD/GTR','GTR/SMU','GD/SMU','GR/SMU','CP/SMU'];
+const sp=(c,n)=>[...ks.map(j=>`<span class=${c}>${n} ${LB[j]}</span>`),...PH.map(h=>`<span class=${c}>${n} ${h}</span>`)];
+const cells=o=>ks.map(j=>`<td>${fx(o[j])}</td>`).join('')+[o.ssl,o.av,o.pt,o.pd,o.pr,o.pcp].map(v=>`<td>${pc(v)}</td>`).join(''),NC=ks.length+PH.length;
+const tr=trend(Object.values(TB)),wkT=tr.W?`<div class="c"><h2>Rekap Senin–Minggu · Minggu ${S.pick} (${U})</h2>${table(['Hari',...sp('S','Sep'),...sp('O','Okt')],tr.lb.map((l,s)=>'<tr><td>'+l+'</td>'+[0,1].map(m=>tr.h[m][s]?cells(mk(tr.o[m][s])):`<td colspan=${NC}>–</td>`).join('')+'</tr>'))}</div>`:'';
+$('#sup').innerHTML=`<p class="note">Periode: <b>${per()}</b> · Satuan: <b>${U}</b> · Kategori ditampilkan: <b>${S.cat!==''?D.CAT[S.cat]:'Bahan, Kemasan, Pelengkap'}</b> (Buah, WIP &amp; lainnya tidak dihitung di tab ini). Alur: Outlet membuat <b>GTR</b> → Warehouse mengirim stok tersedia lewat <b>GD</b> → Outlet menerima <b>GR</b>. <b>SSL</b> = GR ÷ GTR; <b>GD/GTR</b> = ketersediaan gudang. <b>SMU</b> = pemakaian outlet, <b>CP</b> = pembelian lokal outlet, <b>STF</b> = Simple Transfer antar outlet (masuk = outlet tujuan, keluar = outlet asal). Persentase <b>GTR/SMU, GD/SMU, GR/SMU, CP/SMU</b> = masing-masing ÷ SMU. Value GTR memakai harga GD (via Transfer Number). Qty SMU disamakan ke satuan Penerimaan. Hanya Outlet (Warehouse dikecualikan). Pada tampilan harian/mingguan, GTR memakai tanggal request sedangkan GD/GR memakai tanggal kirim/terima, sehingga SSL harian bisa &gt;100%.</p>
+<div class="g">${ks.map(j=>kpi(LB[j]+' '+DS[j],t0[j],t1[j],fx)).join('')}${kpi('SSL (GR/GTR)',t0.ssl,t1.ssl,pc)}${kpi('Ketersediaan (GD/GTR)',t0.av,t1.av,pc)}${kpi('GTR % dari SMU',t0.pt,t1.pt,pc)}${kpi('GD % dari SMU',t0.pd,t1.pd,pc)}${kpi('GR % dari SMU',t0.pr,t1.pr,pc)}${kpi('CP % dari SMU',t0.pcp,t1.pcp,pc)}</div>
+<div class="g2"><div class="c"><h2>Sep vs Okt — GTR · GD · GR (batang) &amp; SMU (garis) (${U})</h2><div class="cv"><canvas id="c3"></canvas></div></div>
+<div class="c"><h2>CP (Pembelian Lokal) — Sep vs Okt per Kategori (${U})</h2><div class="cv"><canvas id="c6"></canvas></div></div>
+<div class="c"><h2>GTR · GD · GR (batang) vs SMU (garis) per Kategori — Sep (${U})</h2><div class="cv"><canvas id="c4"></canvas></div></div>
+<div class="c"><h2>GTR · GD · GR (batang) vs SMU (garis) per Kategori — Okt (${U})</h2><div class="cv"><canvas id="c5"></canvas></div></div>
+<div class="c"><h2>Persentase GTR · GD · GR · CP terhadap SMU (%)</h2><div class="cv"><canvas id="c7"></canvas></div></div>
+<div class="c"><h2>SSL — Top 12 ${DN()} (by GTR Okt)</h2><div class="cv"><canvas id="c1"></canvas></div></div>
+<div class="c"><h2>${tr.W?'Tren SSL Senin–Minggu (Minggu '+S.pick+')':'Tren harian SSL (tgl 1–31)'}</h2><div class="cv"><canvas id="c2"></canvas></div></div></div>
 ${wkT}
-<div class="c"><h2>Rekap per Kategori (${U})</h2>${table(['Kategori',...sp('S','Sep'),...sp('O','Okt')],cats.map(c=>`<tr><td>${D.CAT[c]}</td>${cells(cg(0,c))}${cells(cg(1,c))}</tr>`))}</div>
+<div class="c"><h2>Rekap per Kategori (${U})</h2>${table(['Kategori',...sp('S','Sep'),...sp('O','Okt')],cats.map(c=>`<tr><td>${D.CAT[c]}</td>${cells(cg(0,c))}${cells(cg(1,c))}</tr>`).concat(`<tr><td><b>Total</b></td>${cells(t0)}${cells(t1)}</tr>`))}</div>
 <div class="c"><h2>Tabel detail per ${DN()} (${U})</h2>${table([DN(),...sp('S','Sep'),...sp('O','Okt'),'Δ SSL','Δ GTR'],rows.map(({x,a,b})=>`<tr><td>${N[x]}</td>${cells(a)}${cells(b)}<td>${dpp(a.ssl,b.ssl)}</td><td>${dlt(a.t,b.t)}</td></tr>`))}</div>`;
-const[cs,co]=col(),t12=tp(rows,12);
-chart('c1',{type:'bar',data:{labels:t12.map(r=>N[r.x]),datasets:[{label:'Sep',data:t12.map(r=>r.a.ssl),backgroundColor:cs},{label:'Okt',data:t12.map(r=>r.b.ssl),backgroundColor:co}]},options:{scales:{y:{title:{display:true,text:'SSL %'}}}}});
+const[cs,co]=col(),t12=tp(rows,12),cn=cats.map(c=>D.CAT[c]);
+chart('c1',{type:'bar',data:{labels:t12.map(r=>N[r.x]),datasets:mo2(cs,co,m=>t12.map(r=>(m?r.b:r.a).ssl))},options:{scales:{y:{title:{display:true,text:'SSL %'}}}}});
 chart('c2',{type:'line',data:{labels:tr.lb,datasets:[0,1].map(m=>({label:MN[m],borderColor:[cs,co][m],tension:.25,spanGaps:true,data:tr.o[m].map((a,s)=>tr.h[m][s]&&a[0]?a[2]/a[0]*100:null)}))}});
-[0,1].forEach(m=>chart('c'+(3+m),{type:'bar',data:{labels:cats.map(c=>D.CAT[c]),datasets:ks.map(j=>({label:LB[j],backgroundColor:CC[j],data:cats.map(c=>cg(m,c)[j])}))}}));
+const combo=(id,lb,src)=>chart(id,{type:'bar',data:{labels:lb,datasets:[...['t','d','r'].map(j=>({type:'bar',label:LB[j],backgroundColor:CC[j],order:1,data:src(j)})),{type:'line',label:'SMU',borderColor:CC.s,backgroundColor:CC.s,borderWidth:3,pointRadius:5,tension:.2,order:0,data:src('s')}]}});
+combo('c3',['Sep','Okt'],j=>TT.map(t=>t[j]));
+[0,1].forEach(m=>combo('c'+(4+m),cn,j=>cats.map(c=>cg(m,c)[j])));
+chart('c6',{type:'bar',data:{labels:cn,datasets:mo2(cs,co,m=>cats.map(c=>cg(m,c).c))}});
+chart('c7',{type:'bar',data:{labels:['GTR/SMU','GD/SMU','GR/SMU','CP/SMU'],datasets:mo2(cs,co,m=>['pt','pd','pr','pcp'].map(f=>TT[m][f]))},options:{scales:{y:{title:{display:true,text:'% dari SMU'}}}}});
 }
-function wcalc(Kf){const A={g:D.GRa,c:D.CP,i:D.STFi,o:D.STFo,w:D.W,s:D.SMU},res=new Map,get=k=>{let r=res.get(k);if(!r){r=[0,1].map(()=>({pen:[0,0],smu:[0,0],w:[0,0],so:[0,0],se:[0,0]}));res.set(k,r)}return r};
-for(const m of[0,1]){for(const j in A)agg(A[j],gD(m),Kf).forEach((a,key)=>{const o=get(key)[m],sg=j==='o'?-1:1,f=j==='s'?o.smu:j==='w'?o.w:o.pen;f[0]+=sg*a[0];f[1]+=sg*a[1]});
+
+function wcalc(Kf){const A={g:D.GRa,c:D.CP,f:D.STFn,w:D.W,k:D.WK,s:D.SMU,i:D.STFi,o:D.STFo},res=new Map,get=k=>{let r=res.get(k);if(!r){r=[0,1].map(()=>({gr:[0,0],cp:[0,0],stf:[0,0],sti:[0,0],sto:[0,0],smu:[0,0],w:[0,0],k:[0,0],so:[0,0],se:[0,0]}));res.set(k,r)}return r};
+for(const m of[0,1]){for(const j in A)agg(A[j],gD(m),Kf).forEach((a,key)=>{const o=get(key)[m],f={g:o.gr,c:o.cp,f:o.stf,w:o.w,k:o.k,s:o.smu,i:o.sti,o:o.sto}[j];f[0]+=a[0];f[1]+=a[1]});
 agg(D.SOa,x=>x[0]===m,Kf).forEach((a,key)=>{get(key)[m].so=a});agg(D.SOe,x=>x[0]===m,Kf).forEach((a,key)=>{get(key)[m].se=a})}return res}
-function wder(o,q){const pen=o.pen[q],smu=o.smu[q],w=o.w[q],so=o.so[q],se=o.se[q],vr=pen-smu-w;return{pen,smu,w,vr,so,se,rp:pen>0?w/pen*100:null,rs:smu>0?w/smu*100:null,sel:so+vr-se}}
+const WF=['gr','cp','stf','sti','sto','smu','w','k','so','se'];
+function wfin(o){const pen=o.gr+o.cp+o.stf,vr=pen-o.smu-o.w;return{...o,pen,vr,rp:PCT(o.w,pen),rs:PCT(o.w,o.smu),pg:PCT(o.gr,o.smu),pcp:PCT(o.cp,o.smu),pst:PCT(o.stf,o.smu),pk:PCT(o.k,o.smu),kw:PCT(o.k,o.w),sel:o.so+vr-o.se}}
+function wder(o,q){const r={};WF.forEach(f=>r[f]=o[f][q]);return wfin(r)}
 function wrows(Kf,q){return[...wcalc(Kf)].map(([k,r])=>({k,m:r.map(o=>wder(o,q))}))}
 function waste(){
 const k=K(),N=NM(),M=S.g==='M',q=S.mode==='v'?1:0,fx=S.mode==='v'?fv:qf,U=S.mode==='v'?'Value (Rp)':'Qty';
 const rows=wrows(k,q).sort((a,b)=>b.m[1].w-a.m[1].w);
-const tot=m=>{const o={pen:0,smu:0,w:0,so:0,se:0};rows.forEach(r=>{for(const f in o)o[f]+=r.m[m][f]});const vr=o.pen-o.smu-o.w;return{...o,vr,rp:o.pen>0?o.w/o.pen*100:null,rs:o.smu>0?o.w/o.smu*100:null,sel:o.so+vr-o.se}};
-const t0=tot(0),t1=tot(1),hd=(c,l)=>`<span class="${c}">${l}</span>`;
-const hdr=[DN()];for(const[c,n]of[['S','Sep'],['O','Okt']]){if(M)hdr.push(hd(c,n+' SO Awal'),hd(c,n+' SO Akhir'));hdr.push(hd(c,n+' Penerimaan'),hd(c,n+' SMU'),hd(c,n+' Waste'),hd(c,n+' Variance'),hd(c,n+' Waste/Penerimaan'),hd(c,n+' Waste/SMU'));if(M)hdr.push(hd(c,n+' Selisih vs SO'))}hdr.push('Δ Waste','Δ Waste Rate');
-const cl=(o)=>(M?`<td>${fx(o.so)}</td><td>${fx(o.se)}</td>`:'')+`<td>${fx(o.pen)}</td><td>${fx(o.smu)}</td><td>${fx(o.w)}</td><td>${fx(o.vr)}</td><td>${pc(o.rp)}</td><td>${pc(o.rs)}</td>`+(M?`<td>${fx(o.sel)}</td>`:'');
-const body=rows.map(r=>`<tr><td>${N[r.k]}</td>${cl(r.m[0])}${cl(r.m[1])}<td>${dlt(r.m[0].w,r.m[1].w,true)}</td><td>${dpp(r.m[0].rp,r.m[1].rp,true)}</td></tr>`);
-const byP=wrows(x=>x[2],1).sort((a,b)=>b.m[1].w-a.m[1].w),byB=wrows(x=>x[1],1).sort((a,b)=>b.m[1].w-a.m[1].w),byA=wrows(x=>D.BA[x[1]],1).sort((a,b)=>b.m[1].w-a.m[1].w);
-const hi=byB.filter(r=>r.m[1].pen>1e6&&r.m[1].rp!=null).sort((a,b)=>b.m[1].rp-a.m[1].rp)[0];
-const share=(arr,n)=>tp(arr,3).map(r=>`${n[r.k]} (${fv(r.m[1].w)})`).join(', ');
+const tot=m=>{const o={};WF.forEach(f=>o[f]=0);rows.forEach(r=>WF.forEach(f=>o[f]+=r.m[m][f]));return wfin(o)};
+const t0=tot(0),t1=tot(1),TT=[t0,t1],hd=(c,l)=>`<span class="${c}">${l}</span>`;
+const hdr=[DN()];for(const[c,n]of[['S','Sep'],['O','Okt']]){if(M)hdr.push(hd(c,n+' SO Awal'),hd(c,n+' SO Akhir'));hdr.push(...['GR','CP','STF Masuk','STF Keluar','Penerimaan','SMU','Waste Aktual','Waste Kulit','Variance','Waste/SMU','GR/SMU','CP/SMU','Waste/Penerimaan'].map(h=>hd(c,n+' '+h)));if(M)hdr.push(hd(c,n+' Selisih vs SO'))}hdr.push('Δ Waste','Δ Waste/SMU');
+const cl=o=>(M?`<td>${fx(o.so)}</td><td>${fx(o.se)}</td>`:'')+[o.gr,o.cp,o.sti,o.sto,o.pen,o.smu,o.w,o.k,o.vr].map(v=>`<td>${fx(v)}</td>`).join('')+[o.rs,o.pg,o.pcp,o.rp].map(v=>`<td>${pc(v)}</td>`).join('')+(M?`<td>${fx(o.sel)}</td>`:'');
+const body=rows.map(r=>`<tr><td>${N[r.k]}</td>${cl(r.m[0])}${cl(r.m[1])}<td>${dlt(r.m[0].w,r.m[1].w,true)}</td><td>${dpp(r.m[0].rs,r.m[1].rs,true)}</td></tr>`);
+const kul=[...rows].sort((a,b)=>b.m[1].k-a.m[1].k);
+const kb=kul.map(r=>`<tr><td>${N[r.k]}</td><td>${fx(r.m[0].k)}</td><td>${fx(r.m[1].k)}</td><td>${dlt(r.m[0].k,r.m[1].k,true)}</td><td>${pc(r.m[0].pk)}</td><td>${pc(r.m[1].pk)}</td><td>${pc(r.m[0].kw)}</td><td>${pc(r.m[1].kw)}</td></tr>`);
+const byP=wrows(x=>x[2],1).sort((a,b)=>b.m[1].w-a.m[1].w),byB=wrows(x=>x[1],1).sort((a,b)=>b.m[1].w-a.m[1].w),byA=wrows(x=>D.BA[x[1]],1).sort((a,b)=>b.m[1].w-a.m[1].w),byPK=wrows(x=>x[2],1).sort((a,b)=>b.m[1].k-a.m[1].k);
+const hi=byB.filter(r=>r.m[1].pen>1e6&&r.m[1].rs!=null).sort((a,b)=>b.m[1].rs-a.m[1].rs)[0];
+const share=(arr,n,f='w')=>tp(arr,3).map(r=>`${n[r.k]} (${fv(r.m[1][f])})`).join(', ');
 const v0=byP.reduce((s,r)=>s+r.m[0].w,0),v1=byP.reduce((s,r)=>s+r.m[1].w,0),gp=chg(v0,v1),gs=tp(byP,3).reduce((s,r)=>s+r.m[1].w,0);
-const tr=trend([D.GRa,D.CP,D.STFi,D.STFo,D.W,D.SMU]),pn=v=>v[0]+v[1]+v[2]-v[3],wo=v=>({pen:pn(v),smu:v[5],w:v[4],vr:pn(v)-v[5]-v[4]});
-const wkT=tr.W?`<div class="c"><h2>Rekap Senin–Minggu · Minggu ${S.pick} (${U})</h2>${table(['Hari',...['Sep','Okt'].flatMap((n,i)=>['Penerimaan','SMU','Waste','Variance','Waste/Pen.'].map(h=>hd(['S','O'][i],n+' '+h)))],tr.lb.map((l,s)=>'<tr><td>'+l+'</td>'+[0,1].map(m=>{if(!tr.h[m][s])return'<td colspan=5>–</td>';const o=wo(tr.o[m][s]);return`<td>${fx(o.pen)}</td><td>${fx(o.smu)}</td><td>${fx(o.w)}</td><td>${fx(o.vr)}</td><td>${pc(o.pen>0?o.w/o.pen*100:null)}</td>`}).join('')+'</tr>'))}</div>`:'';
-$('#wst').innerHTML=`<p class="note">Periode: <b>${per()}</b> · Satuan: <b>${U}</b>. <b>Penerimaan</b> = GR + CP + STF Menerima − STF Mengirim. <b>Variance</b> = Penerimaan − SMU − Waste (perubahan stok yang diharapkan; positif = stok bertambah). <b>Waste Rate</b> = Waste ÷ Penerimaan, ditampilkan juga Waste ÷ SMU. Qty SMU sudah disamakan ke satuan Penerimaan (Qty Total × Berat Bersih ÷ faktor satuan).${M?' <b>Selisih vs SO</b> = SO Awal + Variance − SO Akhir (≠ 0 berarti ada selisih stok yang belum terjelaskan).':''}</p>
-<div class="g">${kpi('Penerimaan',t0.pen,t1.pen,fx)}${kpi('SMU (Pemakaian)',t0.smu,t1.smu,fx)}${kpi('Waste',t0.w,t1.w,fx,true)}${kpi('Variance',t0.vr,t1.vr,fx)}${kpi('Waste Rate (÷Penerimaan)',t0.rp,t1.rp,pc,true)}${kpi('Waste ÷ SMU',t0.rs,t1.rs,pc,true)}${M?kpi('Selisih vs SO',t0.sel,t1.sel,fx):''}</div>
-<div class="c"><h2>Analisa Waste</h2><ul><li>Nilai waste ${gp==null?'–':gp>0?'naik':'turun'} <b>${gp==null?'–':nf(Math.abs(gp),1)+'%'}</b> dari Sep (${fv(v0)}) ke Okt (${fv(v1)}); waste ÷ penerimaan ${pc(t0.rp)} → ${pc(t1.rp)}.</li>
-<li>Kontributor waste Okt terbesar (Product): ${share(byP,D.P)} — 3 teratas = <b>${v1?nf(gs/v1*100,1)+'%':'–'}</b> dari total.</li><li>Branch dengan waste terbesar Okt: ${share(byB,D.B)}.</li><li>Waste per AM Okt: ${byA.map(r=>`${D.AM[r.k]} (${fv(r.m[1].w)})`).join(', ')}.</li>${hi?`<li>Waste ÷ penerimaan tertinggi Okt (penerimaan &gt; Rp 1 jt): <b>${D.B[hi.k]}</b> ${pc(hi.m[1].rp)}.</li>`:''}
+const tr=trend([D.GRa,D.CP,D.STFn,D.W,D.SMU,D.WK,D.STFi,D.STFo]),wo=v=>wfin({gr:v[0],cp:v[1],stf:v[2],w:v[3],smu:v[4],k:v[5],sti:v[6],sto:v[7],so:0,se:0});
+const wkT=tr.W?`<div class="c"><h2>Rekap Senin–Minggu · Minggu ${S.pick} (${U})</h2>${table(['Hari',...['Sep','Okt'].flatMap((n,i)=>['GR','CP','STF Masuk','STF Keluar','SMU','Waste','Waste Kulit','Waste/SMU','GR/SMU','CP/SMU'].map(h=>hd(['S','O'][i],n+' '+h)))],tr.lb.map((l,s)=>'<tr><td>'+l+'</td>'+[0,1].map(m=>{if(!tr.h[m][s])return'<td colspan=10>–</td>';const o=wo(tr.o[m][s]);return[o.gr,o.cp,o.sti,o.sto,o.smu,o.w,o.k].map(v=>`<td>${fx(v)}</td>`).join('')+[o.rs,o.pg,o.pcp].map(v=>`<td>${pc(v)}</td>`).join('')}).join('')+'</tr>'))}</div>`:'';
+$('#wst').innerHTML=`<p class="note">Periode: <b>${per()}</b> · Satuan: <b>${U}</b>. <b>Penerimaan</b> = GR + CP + STF (STF = STF Masuk − STF Keluar; keduanya ditampilkan terpisah). <b>SMU</b> = pemakaian. <b>Waste Aktual</b> = kolom Qty / Total sheet Waste; <b>Waste Kulit</b> = kolom Qty Kulit / Value Kulit (dihitung terpisah, tidak masuk Waste Aktual). <b>Variance</b> = Penerimaan − SMU − Waste Aktual. Persentase <b>Waste/SMU, GR/SMU, CP/SMU</b> = ÷ SMU; <b>Waste/Penerimaan</b> tetap ditampilkan.${M?' <b>Selisih vs SO</b> = SO Awal + Variance − SO Akhir.':''}</p>
+<div class="g">${kpi('GR',t0.gr,t1.gr,fx)}${kpi('CP',t0.cp,t1.cp,fx)}${kpi('STF Masuk',t0.sti,t1.sti,fx)}${kpi('STF Keluar',t0.sto,t1.sto,fx)}${kpi('Penerimaan',t0.pen,t1.pen,fx)}${kpi('SMU (Pemakaian)',t0.smu,t1.smu,fx)}${kpi('Waste Aktual',t0.w,t1.w,fx,true)}${kpi('Waste Kulit',t0.k,t1.k,fx,true)}${kpi('Variance',t0.vr,t1.vr,fx)}${kpi('Waste ÷ SMU',t0.rs,t1.rs,pc,true)}${kpi('GR ÷ SMU',t0.pg,t1.pg,pc)}${kpi('CP ÷ SMU',t0.pcp,t1.pcp,pc)}${kpi('Waste ÷ Penerimaan',t0.rp,t1.rp,pc,true)}${kpi('Waste Kulit ÷ SMU',t0.pk,t1.pk,pc,true)}${M?kpi('Selisih vs SO',t0.sel,t1.sel,fx):''}</div>
+<div class="c"><h2>Analisa Waste</h2><ul><li>Waste aktual ${gp==null?'–':gp>0?'naik':'turun'} <b>${gp==null?'–':nf(Math.abs(gp),1)+'%'}</b> dari Sep (${fv(v0)}) ke Okt (${fv(v1)}); waste ÷ SMU ${pc(t0.rs)} → ${pc(t1.rs)}, waste ÷ penerimaan ${pc(t0.rp)} → ${pc(t1.rp)}.</li>
+<li>Kontributor waste aktual Okt terbesar (Product): ${share(byP,D.P)} — 3 teratas = <b>${v1?nf(gs/v1*100,1)+'%':'–'}</b> dari total.</li><li>Branch dengan waste aktual terbesar Okt: ${share(byB,D.B)}.</li><li>Waste aktual per AM Okt: ${byA.map(r=>`${D.AM[r.k]} (${fv(r.m[1].w)})`).join(', ')}.</li>${hi?`<li>Waste ÷ SMU tertinggi Okt (penerimaan &gt; Rp 1 jt): <b>${D.B[hi.k]}</b> ${pc(hi.m[1].rs)}.</li>`:''}
+<li>Waste kulit: ${fv(t0.k)} (Sep) → ${fv(t1.k)} (Okt) · produk terbesar Okt: ${share(byPK,D.P,'k')}.</li>
 <li>Variance (Penerimaan − SMU − Waste): Sep ${fx(t0.vr)} → Okt ${fx(t1.vr)}. ${t1.vr>0?'Penerimaan Okt melebihi pemakaian + waste, sehingga stok cenderung menumpuk.':'Pemakaian + waste Okt melebihi penerimaan, sehingga stok cenderung menipis.'}</li></ul></div>
-<div class="g2"><div class="c"><h2>Waste — Top 12 ${DN()} (${U})</h2><div class="cv"><canvas id="w1"></canvas></div></div>
-<div class="c"><h2>Penerimaan · SMU · Waste · Variance (${U})</h2><div class="cv"><canvas id="w2"></canvas></div></div>
-<div class="c"><h2>${tr.W?'Tren Senin–Minggu':'Tren harian'} — Sep (Waste di sumbu kanan)</h2><div class="cv"><canvas id="w3"></canvas></div></div>
-<div class="c"><h2>${tr.W?'Tren Senin–Minggu':'Tren harian'} — Okt (Waste di sumbu kanan)</h2><div class="cv"><canvas id="w4"></canvas></div></div></div>
-${wkT}<div class="c"><h2>Detail per ${DN()}</h2>${table(hdr,body)}</div>`;
-const[cs,co]=col(),t12=tp(rows,12);
-chart('w1',{type:'bar',data:{labels:t12.map(r=>N[r.k]),datasets:[{label:'Sep',data:t12.map(r=>r.m[0].w),backgroundColor:cs},{label:'Okt',data:t12.map(r=>r.m[1].w),backgroundColor:co}]}});
-chart('w2',{type:'bar',data:{labels:['Penerimaan','SMU','Waste','Variance'],datasets:[0,1].map(m=>({label:MN[m],backgroundColor:[cs,co][m],data:['pen','smu','w','vr'].map(f=>(m?t1:t0)[f])}))}});
-[0,1].forEach(m=>chart('w'+(3+m),{type:'bar',data:{labels:tr.lb,datasets:[{type:'line',label:'Penerimaan',borderColor:'#3d8bd9',yAxisID:'y',tension:.25,spanGaps:true,data:tr.o[m].map((a,s)=>tr.h[m][s]?pn(a):null)},{type:'line',label:'SMU',borderColor:'#e8833a',yAxisID:'y',tension:.25,spanGaps:true,data:tr.o[m].map((a,s)=>tr.h[m][s]?a[5]:null)},{type:'bar',label:'Waste',backgroundColor:'#d9534f',yAxisID:'y1',data:tr.o[m].map((a,s)=>tr.h[m][s]?a[4]:null)}]},options:{scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}}));
+<div class="g2"><div class="c"><h2>${tr.W?'Tren Senin–Minggu':'Tren Harian'} — Sep · SMU/GR/CP/STF (garis) &amp; Waste (batang, sumbu kanan)</h2><div class="cv"><canvas id="w3"></canvas></div></div>
+<div class="c"><h2>${tr.W?'Tren Senin–Minggu':'Tren Harian'} — Okt · SMU/GR/CP/STF (garis) &amp; Waste (batang, sumbu kanan)</h2><div class="cv"><canvas id="w4"></canvas></div></div>
+<div class="c"><h2>Persentase Waste · GR · CP terhadap SMU (%)</h2><div class="cv"><canvas id="w5"></canvas></div></div>
+<div class="c"><h2>Penerimaan (GR · CP · STF) · SMU · Waste · Variance (${U})</h2><div class="cv"><canvas id="w2"></canvas></div></div>
+<div class="c"><h2>Waste Aktual — Top 12 ${DN()} (${U})</h2><div class="cv"><canvas id="w1"></canvas></div></div></div>
+${wkT}<div class="c"><h2>Detail per ${DN()}</h2>${table(hdr,body)}</div>
+<h2 style="margin:18px 0 8px">Waste Kulit (Qty Kulit / Value Kulit)</h2>
+<div class="g2"><div class="c"><h2>Waste Aktual vs Waste Kulit — Sep vs Okt (${U})</h2><div class="cv"><canvas id="wk3"></canvas></div></div>
+<div class="c"><h2>Waste Kulit — ${tr.W?'Tren Senin–Minggu':'Tren Harian'} (${U})</h2><div class="cv"><canvas id="wk2"></canvas></div></div>
+<div class="c"><h2>Waste Kulit — Top 12 ${DN()} (${U})</h2><div class="cv"><canvas id="wk1"></canvas></div></div></div>
+<div class="c"><h2>Detail Waste Kulit per ${DN()}</h2>${table([DN(),hd('S','Sep Waste Kulit'),hd('O','Okt Waste Kulit'),'Δ Waste Kulit',hd('S','Sep Kulit/SMU'),hd('O','Okt Kulit/SMU'),hd('S','Sep Kulit/Waste Aktual'),hd('O','Okt Kulit/Waste Aktual')],kb)}</div>`;
+const[cs,co]=col(),t12=tp(rows,12),tk=tp(kul,12),PL=(m,i,f)=>tr.o[m].map((a,s)=>tr.h[m][s]?f(a):null);
+chart('w1',{type:'bar',data:{labels:t12.map(r=>N[r.k]),datasets:mo2(cs,co,m=>t12.map(r=>r.m[m].w))}});
+chart('w2',{type:'bar',data:{labels:['GR','CP','STF Masuk','STF Keluar','Penerimaan','SMU','Waste','Variance'],datasets:mo2(cs,co,m=>['gr','cp','sti','sto','pen','smu','w','vr'].map(f=>TT[m][f]))}});
+[0,1].forEach(m=>chart('w'+(3+m),{type:'bar',data:{labels:tr.lb,datasets:[
+{type:'line',label:'SMU',borderColor:CC.s,backgroundColor:CC.s,yAxisID:'y',tension:.25,spanGaps:true,order:0,data:PL(m,0,a=>a[4])},
+{type:'line',label:'GR',borderColor:CC.r,backgroundColor:CC.r,yAxisID:'y',tension:.25,spanGaps:true,order:0,data:PL(m,0,a=>a[0])},
+{type:'line',label:'CP',borderColor:CC.c,backgroundColor:CC.c,yAxisID:'y',tension:.25,spanGaps:true,order:0,data:PL(m,0,a=>a[1])},
+{type:'line',label:'STF Masuk',borderColor:CC.t,backgroundColor:CC.t,yAxisID:'y',tension:.25,spanGaps:true,order:0,data:PL(m,0,a=>a[6])},
+{type:'line',label:'STF Keluar',borderColor:CC.t,backgroundColor:CC.t,borderDash:[6,4],yAxisID:'y',tension:.25,spanGaps:true,order:0,data:PL(m,0,a=>a[7])},
+{type:'bar',label:'Waste',backgroundColor:'#d9534f',yAxisID:'y1',order:1,data:PL(m,0,a=>a[3])}]},options:{scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false}}}}}));
+chart('w5',{type:'bar',data:{labels:['Waste/SMU','GR/SMU','CP/SMU'],datasets:mo2(cs,co,m=>['rs','pg','pcp'].map(f=>TT[m][f]))},options:{scales:{y:{title:{display:true,text:'% dari SMU'}}}}});
+chart('wk1',{type:'bar',data:{labels:tk.map(r=>N[r.k]),datasets:mo2(cs,co,m=>tk.map(r=>r.m[m].k))}});
+chart('wk2',{type:'line',data:{labels:tr.lb,datasets:[0,1].map(m=>({label:MN[m],borderColor:[cs,co][m],backgroundColor:[cs,co][m],tension:.25,spanGaps:true,data:PL(m,0,a=>a[5])}))}});
+chart('wk3',{type:'bar',data:{labels:['Waste Aktual','Waste Kulit'],datasets:mo2(cs,co,m=>[TT[m].w,TT[m].k])}});
 }
+
 function logi(){
-const L=D.DL,mm=m=>L.filter(r=>r[0]===m),by=(m,i)=>{const r=new Map();mm(m).forEach(x=>{let a=r.get(x[i])||[0,0,0,0];a[0]+=x[3];a[1]++;a[2]+=x[4];a[3]+=x[5];r.set(x[i],a)});return r};
-const dl=[0,1].map(m=>mm(m).reduce((s,x)=>s+x[3],0)),et=[0,1].map(m=>D.ET.filter(e=>e[0]===['Sep 2026','Okt 2026'][m]).reduce((s,e)=>s+e[3],0));
-const tt=[dl[0]+et[0],dl[1]+et[1]],ot=m=>{const a=mm(m).reduce((s,x)=>s+x[4],0),b=mm(m).reduce((s,x)=>s+x[5],0);return{a,b,p:a+b?a/(a+b)*100:null}},o0=ot(0),o1=ot(1);
-const etIn=D.ET.filter(e=>e[0]==='Sep 2026'||e[0]==='Okt 2026').length,etNote=etIn?'':`<div class="note">⚠ Sheet LOG-ET tidak berisi data bertanggal Sep/Okt 2026 (${D.ET.length} baris di bulan lain), sehingga biaya ET Sep–Okt = 0.</div>`;
+const L=D.DL,NR=D.NR,mm=m=>L.filter(r=>r[0]===m),nm=m=>NR.filter(r=>r[0]===m);
+const by=(m,i)=>{const r=new Map();mm(m).forEach(x=>{const a=r.get(x[i])||[0,0,0,0,0,0];a[0]+=x[3];a[1]++;a[2]+=x[4];a[3]+=x[5];a[4]+=x[6];a[5]+=x[7];r.set(x[i],a)});return r};
+const sm=(m,i)=>mm(m).reduce((s,x)=>s+x[i],0),dl=[0,1].map(m=>sm(m,3)),tol=[0,1].map(m=>sm(m,6)),wt=[0,1].map(m=>sm(m,7));
+const nr=[0,1].map(m=>nm(m).reduce((s,x)=>s+x[6],0)),nq2=[0,1].map(m=>nm(m).reduce((s,x)=>s+x[4],0)),nb=[0,1].map(m=>nm(m).reduce((s,x)=>s+x[5],0));
+const gs=D.GST,tt=[dl[0]+nr[0],dl[1]+nr[1]];
+const pg=[0,1].map(m=>({r:PCT(dl[m],gs[m]),n:PCT(nr[m],gs[m]),t:PCT(tt[m],gs[m])}));
+const pc2=x=>x==null||isNaN(x)?'–':nf(x,2)+'%',ot=m=>{const a=mm(m).reduce((s,x)=>s+x[4],0),b=mm(m).reduce((s,x)=>s+x[5],0);return{a,b,p:a+b?a/(a+b)*100:null}},o0=ot(0),o1=ot(1);
 const dimT=i=>{const A=by(0,i),B=by(1,i),ks=[...new Set([...A.keys(),...B.keys()])].sort((x,y)=>((B.get(y)||[0])[0])-((B.get(x)||[0])[0]));return{A,B,ks}};
-const tb=(i,l)=>{const{A,B,ks}=dimT(i);return table([l,'<span class=S>Sep Biaya</span>','<span class=S>Sep Trip</span>','<span class=O>Okt Biaya</span>','<span class=O>Okt Trip</span>','Δ Biaya','Terlambat Sep','Terlambat Okt'],ks.map(k=>{const a=A.get(k)||[0,0,0,0],b=B.get(k)||[0,0,0,0];return`<tr><td>${k}</td><td>${nf(a[0])}</td><td>${a[1]}</td><td>${nf(b[0])}</td><td>${b[1]}</td><td>${dlt(a[0],b[0],true)}</td><td>${a[3]}</td><td>${b[3]}</td></tr>`}))};
-$('#log').innerHTML=`<p class="note">Sumber: LOG-DL (Total Price INV), LOG-ET, dan sheet DT (status On Time/Terlambat per titik tujuan). Tidak terpengaruh filter tanggal (bulanan).</p>
-<div class="g">${kpi('Biaya Delivery (DL)',dl[0],dl[1],fv,true)}${kpi('Biaya ET',et[0],et[1],fv,true)}${kpi('Total Biaya (DL+ET)',tt[0],tt[1],fv,true)}${kpi('On-Time Rate',o0.p,o1.p,pc)}</div>
-${etNote}
-<div class="g2"><div class="c"><h2>Biaya Pengiriman per Area</h2><div class="cv"><canvas id="l1"></canvas></div></div><div class="c"><h2>On Time vs Terlambat (jumlah tujuan)</h2><div class="cv"><canvas id="l2"></canvas></div></div>
-<div class="c"><h2>Biaya per Jenis Kendaraan</h2><div class="cv"><canvas id="l3"></canvas></div></div>
-<div class="c"><h2>Ringkasan On-Time</h2>${table(['Bulan','On Time','Terlambat','Total','% On Time'],[['Sep',o0],['Okt',o1]].map(([n,o])=>`<tr><td>${n}</td><td>${o.a}</td><td>${o.b}</td><td>${o.a+o.b}</td><td>${pc(o.p)}</td></tr>`).concat(`<tr><td>Δ</td><td colspan=3></td><td>${dpp(o0.p,o1.p)}</td></tr>`))}</div></div>
-<div class="g2"><div class="c"><h2>Detail DL per Area</h2>${tb(1,'Area')}</div><div class="c"><h2>Detail DL per Jenis Kendaraan</h2>${tb(2,'Kendaraan')}</div></div>`;
-const[cs,co]=col(),ar=dimT(1),vh=dimT(2),bar=(id,d)=>chart(id,{type:'bar',data:{labels:d.ks,datasets:[{label:'Sep',data:d.ks.map(k=>(d.A.get(k)||[0])[0]),backgroundColor:cs},{label:'Okt',data:d.ks.map(k=>(d.B.get(k)||[0])[0]),backgroundColor:co}]}});
+const Z=[0,0,0,0,0,0],tsum=M=>{const t=[0,0,0,0,0,0];M.forEach(a=>a.forEach((v,n)=>t[n]+=v));return t};
+const tb=(i,l)=>{const{A,B,ks}=dimT(i);const row=(k,a,b)=>`<tr><td>${k}</td><td>${a[1]}</td><td>${nf(a[0])}</td><td>${nf(a[4])}</td><td>${nf(a[5])}</td><td>${b[1]}</td><td>${nf(b[0])}</td><td>${nf(b[4])}</td><td>${nf(b[5])}</td><td>${dlt(a[0],b[0],true)}</td><td>${a[3]}</td><td>${b[3]}</td></tr>`;
+return table([l,'<span class=S>Sep Trip</span>','<span class=S>Sep Biaya Pengiriman</span>','<span class=S>Sep Biaya Tol</span>','<span class=S>Sep Biaya Waktu Tunggu</span>','<span class=O>Okt Trip</span>','<span class=O>Okt Biaya Pengiriman</span>','<span class=O>Okt Biaya Tol</span>','<span class=O>Okt Biaya Waktu Tunggu</span>','Δ Biaya','Terlambat Sep','Terlambat Okt'],ks.map(k=>row(k,A.get(k)||Z,B.get(k)||Z)).concat(row('<b>Total</b>',tsum(A),tsum(B))))};
+const nrArea=()=>{const M=[0,1].map(m=>{const r=new Map();nm(m).forEach(x=>{const a=r.get(x[3])||[0,0,0,0];a[0]+=x[6];a[1]+=x[4];a[2]+=x[5];a[3]++;r.set(x[3],a)});return r}),ks=[...new Set([...M[0].keys(),...M[1].keys()])].sort((x,y)=>((M[1].get(y)||[0])[0])-((M[1].get(x)||[0])[0])),z=[0,0,0,0];
+const row=(k,a,b)=>`<tr><td>${k}</td><td>${a[3]}</td><td>${nf(a[0])}</td><td>${nf(a[1])}</td><td>${nf(a[2])}</td><td>${b[3]}</td><td>${nf(b[0])}</td><td>${nf(b[1])}</td><td>${nf(b[2])}</td><td>${dlt(a[0],b[0],true)}</td></tr>`,ts=m=>{const t=[0,0,0,0];M[m].forEach(a=>a.forEach((v,n)=>t[n]+=v));return t};
+return table(['Area Tujuan','<span class=S>Sep Pengiriman</span>','<span class=S>Sep Biaya</span>','<span class=S>Sep Qty</span>','<span class=S>Sep Berat Total</span>','<span class=O>Okt Pengiriman</span>','<span class=O>Okt Biaya</span>','<span class=O>Okt Qty</span>','<span class=O>Okt Berat Total</span>','Δ Biaya'],ks.map(k=>row(k,M[0].get(k)||z,M[1].get(k)||z)).concat(row('<b>Total</b>',ts(0),ts(1))))};
+const nrDet=m=>{const R=nm(m).sort((a,b)=>a[1]-b[1]);return table(['Tanggal','Kota Pengirim','Area Tujuan','Biaya Pengiriman','Muatan','Qty','Berat Total'],R.map(x=>`<tr><td>${x[1]} ${MN[m]}</td><td>${x[2]}</td><td>${x[3]}</td><td>${nf(x[6])}</td><td>${x[7]||'–'}</td><td>${nf(x[4])}</td><td>${nf(x[5])}</td></tr>`).concat(`<tr><td><b>Total</b></td><td></td><td></td><td><b>${nf(nr[m])}</b></td><td></td><td><b>${nf(nq2[m])}</b></td><td><b>${nf(nb[m])}</b></td></tr>`))};
+const etNote=(!D.NR.length)?`<div class="note">⚠ Sheet LOG-Non Reguler tidak berisi data bertanggal Sep/Okt 2026.</div>`:'';
+$('#log').innerHTML=`<p class="note">Sumber: <b>LOG-Reguler</b> (Total Price INV, Biaya Tol, Biaya Waktu Tunggu), <b>LOG-Non Reguler</b>, sheet DT (status On Time/Terlambat per titik tujuan) dan <b>Gross Sales</b> dari sheet G-Sales (kolom Subtotal, seluruh branch). Biaya Tol &amp; Biaya Waktu Tunggu ditampilkan terpisah dan tidak ditambahkan ke Total Price INV. Tidak terpengaruh filter tanggal (bulanan).</p>${etNote}
+<div class="g">${kpi('Biaya Reguler (LOG-Reguler)',dl[0],dl[1],fv,true)}${kpi('Biaya Non Reguler',nr[0],nr[1],fv,true)}${kpi('Total Biaya Pengiriman',tt[0],tt[1],fv,true)}${kpi('Gross Sales',gs[0],gs[1],fv)}${kpi('Reguler % Gross Sales',pg[0].r,pg[1].r,pc2,true)}${kpi('Non Reguler % Gross Sales',pg[0].n,pg[1].n,pc2,true)}${kpi('Total Pengiriman % Gross Sales',pg[0].t,pg[1].t,pc2,true)}${kpi('Biaya Tol (Reguler)',tol[0],tol[1],fv,true)}${kpi('Biaya Waktu Tunggu (Reguler)',wt[0],wt[1],fv,true)}${kpi('On-Time Rate',o0.p,o1.p,pc)}</div>
+<div class="g2"><div class="c"><h2>Reguler + Non Reguler (batang bertumpuk) &amp; % dari Gross Sales</h2><div class="cv"><canvas id="l5"></canvas></div></div>
+<div class="c"><h2>Reguler — Biaya Tol vs Biaya Waktu Tunggu (Sep vs Okt)</h2><div class="cv"><canvas id="l4"></canvas></div></div>
+<div class="c"><h2>Reguler — Biaya Pengiriman per Area</h2><div class="cv"><canvas id="l1"></canvas></div></div><div class="c"><h2>Reguler — On Time vs Terlambat (jumlah tujuan)</h2><div class="cv"><canvas id="l2"></canvas></div></div>
+<div class="c"><h2>Reguler — Biaya per Jenis Kendaraan</h2><div class="cv"><canvas id="l3"></canvas></div></div>
+<div class="c"><h2>Perbandingan Biaya Pengiriman vs Gross Sales</h2>${table(['Bulan','Reguler','Non Reguler','Total Pengiriman','Gross Sales','Reguler %','Non Reguler %','Total %'],[['Sep',0],['Okt',1]].map(([n,m])=>`<tr><td>${n}</td><td>${nf(dl[m])}</td><td>${nf(nr[m])}</td><td>${nf(tt[m])}</td><td>${nf(gs[m])}</td><td>${pc2(pg[m].r)}</td><td>${pc2(pg[m].n)}</td><td>${pc2(pg[m].t)}</td></tr>`).concat(`<tr><td>Δ</td><td>${dlt(dl[0],dl[1],true)}</td><td>${dlt(nr[0],nr[1],true)}</td><td>${dlt(tt[0],tt[1],true)}</td><td>${dlt(gs[0],gs[1])}</td><td>${dpp(pg[0].r,pg[1].r,true)}</td><td>${dpp(pg[0].n,pg[1].n,true)}</td><td>${dpp(pg[0].t,pg[1].t,true)}</td></tr>`))}</div></div>
+<div class="c"><h2>Ringkasan On-Time (Reguler)</h2>${table(['Bulan','On Time','Terlambat','Total','% On Time'],[['Sep',o0],['Okt',o1]].map(([n,o])=>`<tr><td>${n}</td><td>${o.a}</td><td>${o.b}</td><td>${o.a+o.b}</td><td>${pc(o.p)}</td></tr>`).concat(`<tr><td>Δ</td><td colspan=3></td><td>${dpp(o0.p,o1.p)}</td></tr>`))}</div>
+<div class="c"><h2>LOG-Reguler — Detail Biaya Pengiriman per Area</h2>${tb(1,'Area')}</div>
+<div class="c"><h2>LOG-Reguler — Detail per Jenis Kendaraan</h2>${tb(2,'Kendaraan')}</div>
+<h2 style="margin:18px 0 8px">LOG-Non Reguler — Rekap September vs Oktober</h2>
+<div class="c"><h2>Rekap per Area Tujuan</h2>${nrArea()}</div>
+<div class="g2"><div class="c"><h2>Detail Pengiriman Non Reguler — September</h2>${nrDet(0)}</div><div class="c"><h2>Detail Pengiriman Non Reguler — Oktober</h2>${nrDet(1)}</div></div>`;
+const[cs,co]=col(),ar=dimT(1),vh=dimT(2),bar=(id,d)=>chart(id,{type:'bar',data:{labels:d.ks,datasets:mo2(cs,co,m=>d.ks.map(k=>((m?d.B:d.A).get(k)||[0])[0]))}});
 bar('l1',ar);bar('l3',vh);
 chart('l2',{type:'bar',data:{labels:['Sep','Okt'],datasets:[{label:'On Time',data:[o0.a,o1.a],backgroundColor:'#2e9e6b'},{label:'Terlambat',data:[o0.b,o1.b],backgroundColor:'#d9534f'}]},options:{scales:{x:{stacked:true},y:{stacked:true}}}});
+chart('l4',{type:'bar',data:{labels:['Biaya Tol','Biaya Waktu Tunggu'],datasets:mo2(cs,co,m=>[tol[m],wt[m]])}});
+chart('l5',{type:'bar',data:{labels:['Sep','Okt'],datasets:[{label:'Reguler (LOG-Reguler)',backgroundColor:'#3d8bd9',stack:'s',yAxisID:'y',data:dl},{label:'Non Reguler',backgroundColor:'#7f6fd6',stack:'s',yAxisID:'y',data:nr},{type:'line',label:'% Gross Sales',borderColor:'#c0392b',backgroundColor:'#c0392b',borderWidth:3,pointRadius:5,yAxisID:'y1',data:pg.map(p=>p.t)}]},options:{scales:{x:{stacked:true},y:{stacked:true,position:'left'},y1:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'% Gross Sales'}}}}});
 }
+
 function inv(){
 const bn=S.br!==''?D.B[+S.br]:null,AMo=new Map(D.B.map((b,i)=>[b,D.BA[i]])),fa=r=>AMo.has(r[1])?AMo.get(r[1]):D.AM.length-1,ff=fv;
 const C=D.COGS.filter(r=>(bn===null||r[1]===bn)&&(S.am===''||fa(r)===+S.am));
-const ag=(m,rs)=>{const a=rs.reduce((s,x)=>s+x[2],0),e=rs.reduce((s,x)=>s+x[3],0),c=rs.reduce((s,x)=>s+x[4],0),avg=(a+e)/2,itr=avg>0?c/avg:null,dc=c/DIM[m];return{a,e,avg,c,itr,dio1:itr>0?DIM[m]/itr:null,dc,dio2:dc>0?avg/dc:null}};
+const ag=(m,rs)=>{const ro=rs.filter(x=>!/^Warehouse/i.test(x[1])),so=i=>ro.reduce((s,x)=>s+x[i],0),cO=so(4),aO=so(2),eO=so(3),slO=so(6);const a=rs.reduce((s,x)=>s+x[2],0),e=rs.reduce((s,x)=>s+x[3],0),c=rs.reduce((s,x)=>s+x[4],0),gsl=rs.reduce((s,x)=>s+x[5],0),sl=rs.reduce((s,x)=>s+x[6],0),avg=(a+e)/2,itr=avg>0?c/avg:null,dc=c/DIM[m];return{a,e,avg,c,g:gsl,sl,itr,dio1:itr>0?DIM[m]/itr:null,dc,dio2:dc>0?avg/dc:null,cO,pcg:PCT(cO,gsl),pa:PCT(aO,gsl),pe:PCT(eO,gsl),pv:PCT((aO+eO)/2,gsl),ps:PCT(slO,gsl)}};
 const t=[0,1].map(m=>ag(m,C.filter(x=>x[0]===m)));
-const w=wcalc(()=>0).get(0),wr=m=>{if(!w)return null;const o=wder(w[m],1);return o.rp};const w0=wr(0),w1=wr(1);
+const w=wcalc(()=>0).get(0),wv=m=>w?wder(w[m],1):null,wr=m=>{const o=wv(m);return o?o.rp:null};const w0=wr(0),w1=wr(1),ww=[0,1].map(m=>{const o=wv(m);return o?PCT(o.w,t[m].g):null});
 const kf=r=>S.dim==='a'?D.AM[fa(r)]:r[1],names=[...new Set(C.map(kf))];
 const rows=names.map(n=>({n,a:ag(0,C.filter(x=>x[0]===0&&kf(x)===n)),b:ag(1,C.filter(x=>x[0]===1&&kf(x)===n))})).sort((p,q)=>q.b.c-p.b.c);
 const lab=S.dim==='a'?'AM':'Branch',d1=x=>nf(x,1);
-const fl=(c,n)=>['Stok Awal','Stok Akhir','Rata² Stok','COGS','ITR','DIO (÷ITR)','Daily COGS','DIO (Daily COGS)'].map(h=>`<span class=${c}>${n} ${h}</span>`);
-const cl=o=>`<td>${ff(o.a)}</td><td>${ff(o.e)}</td><td>${ff(o.avg)}</td><td>${ff(o.c)}</td><td>${nf(o.itr,2)}</td><td>${d1(o.dio1)}</td><td>${ff(o.dc)}</td><td>${d1(o.dio2)}</td>`;
-$('#inv').innerHTML=`<p class="note">Bulanan · basis sheet COGS (Value Rp, level Branch). Rata-rata stok = (SO Awal + SO Akhir) ÷ 2. <b>ITR</b> = COGS ÷ rata-rata stok. <b>DIO (÷ITR)</b> = jumlah hari bulan ÷ ITR. <b>DIO (Daily COGS)</b> = rata-rata stok ÷ (COGS ÷ jumlah hari bulan). Sep = 30 hari, Okt = 31 hari. Filter Product/Kategori/Qty tidak berlaku di tab ini; filter Branch dan AM berlaku.</p>
-<div class="g">${kpi('Stok Awal Bulan',t[0].a,t[1].a,ff)}${kpi('Stok Akhir Bulan',t[0].e,t[1].e,ff)}${kpi('Rata-rata Stok',t[0].avg,t[1].avg,ff)}${kpi('Waste Rate (÷Penerimaan)',w0,w1,pc,true)}${kpi('COGS',t[0].c,t[1].c,ff)}${kpi('Daily COGS',t[0].dc,t[1].dc,ff)}${kpi('ITR (x)',t[0].itr,t[1].itr,x=>nf(x,2))}${kpi('DIO (÷ITR) hari',t[0].dio1,t[1].dio1,d1,true)}${kpi('DIO (Daily COGS) hari',t[0].dio2,t[1].dio2,d1,true)}</div>
-<div class="g2"><div class="c"><h2>DIO per ${lab} (hari) — Top 12 by COGS Okt</h2><div class="cv"><canvas id="i1"></canvas></div></div><div class="c"><h2>ITR per ${lab} (x) — Top 12 by COGS Okt</h2><div class="cv"><canvas id="i2"></canvas></div></div></div>
-<div class="c"><h2>Rekap Bulanan</h2>${table(['Metrik','Sep','Okt','Δ'],[['Stok Awal',t[0].a,t[1].a,ff],['Stok Akhir',t[0].e,t[1].e,ff],['Rata-rata Stok',t[0].avg,t[1].avg,ff],['COGS',t[0].c,t[1].c,ff],['Daily COGS',t[0].dc,t[1].dc,ff],['ITR (x)',t[0].itr,t[1].itr,x=>nf(x,2)],['DIO (÷ITR) hari',t[0].dio1,t[1].dio1,d1],['DIO (Daily COGS) hari',t[0].dio2,t[1].dio2,d1]].map(([l,a,b,g])=>`<tr><td>${l}</td><td>${g(a)}</td><td>${g(b)}</td><td>${dlt(a,b)}</td></tr>`).concat(`<tr><td>Waste Rate</td><td>${pc(w0)}</td><td>${pc(w1)}</td><td>${dpp(w0,w1,true)}</td></tr>`))}</div>
-<div class="c"><h2>Detail ITR &amp; DIO per ${lab}</h2>${table([lab,...fl('S','Sep'),...fl('O','Okt'),'Δ DIO'],rows.map(({n,a,b})=>`<tr><td>${n}</td>${cl(a)}${cl(b)}<td>${dlt(a.dio2,b.dio2,true)}</td></tr>`))}</div>`;
-const[cs,co]=col(),t12=tp(rows,12),bar=(id,f)=>chart(id,{type:'bar',data:{labels:t12.map(r=>r.n),datasets:[{label:'Sep',data:t12.map(r=>r.a[f]),backgroundColor:cs},{label:'Okt',data:t12.map(r=>r.b[f]),backgroundColor:co}]}});
+const fl=(c,n)=>['Stok Awal','Stok Akhir','Rata² Stok','Gross Sales','COGS','COGS % Gross Sales','Stok Akhir % Gross Sales','Selisih Bahan Baku % Gross Sales','ITR','DIO (÷ITR)','Daily COGS','DIO (Daily COGS)'].map(h=>`<span class=${c}>${n} ${h}</span>`);
+const cl=o=>`<td>${ff(o.a)}</td><td>${ff(o.e)}</td><td>${ff(o.avg)}</td><td>${ff(o.g)}</td><td>${ff(o.c)}</td><td>${pc(o.pcg)}</td><td>${pc(o.pe)}</td><td>${pc(o.ps)}</td><td>${nf(o.itr,2)}</td><td>${d1(o.dio1)}</td><td>${ff(o.dc)}</td><td>${d1(o.dio2)}</td>`;
+const R2=[['Stok Awal',t[0].a,t[1].a,ff],['Stok Akhir',t[0].e,t[1].e,ff],['Rata-rata Stok',t[0].avg,t[1].avg,ff],['Gross Sales',t[0].g,t[1].g,ff],['COGS (semua, incl. Warehouse)',t[0].c,t[1].c,ff],['COGS Outlet',t[0].cO,t[1].cO,ff],['Selisih Bahan Baku',t[0].sl,t[1].sl,ff],['Daily COGS',t[0].dc,t[1].dc,ff],['ITR (x)',t[0].itr,t[1].itr,x=>nf(x,2)],['DIO (÷ITR) hari',t[0].dio1,t[1].dio1,d1],['DIO (Daily COGS) hari',t[0].dio2,t[1].dio2,d1]];
+const P2=[['COGS % Gross Sales',t[0].pcg,t[1].pcg,true],['Stok Awal % Gross Sales',t[0].pa,t[1].pa,false],['Stok Akhir % Gross Sales',t[0].pe,t[1].pe,false],['Rata-rata Stok % Gross Sales',t[0].pv,t[1].pv,false],['Selisih Bahan Baku % Gross Sales',t[0].ps,t[1].ps,true],['Waste (Value) % Gross Sales',ww[0],ww[1],true],['Waste Rate (÷Penerimaan)',w0,w1,true]];
+$('#inv').innerHTML=`<p class="note">Bulanan · basis sheet COGS (Value Rp, level Branch). <b>Gross Sales</b> = kolom Subtotal sheet G-Sales (per Branch); COGS dari sheet COGS. Persentase <b>COGS % Gross Sales</b> = COGS Outlet ÷ Gross Sales. Gross Sales hanya ada di Outlet, jadi persentase memakai COGS, stok dan selisih Outlet saja (baris Warehouse dikecualikan dari persentase, tetapi tetap ada di COGS/DIO/ITR). Stok awal/akhir, rata² stok, selisih bahan baku dan waste juga dibagi Gross Sales. Rata-rata stok = (SO Awal + SO Akhir) ÷ 2. <b>ITR</b> = COGS ÷ rata-rata stok. <b>DIO (÷ITR)</b> = jumlah hari bulan ÷ ITR. <b>DIO (Daily COGS)</b> = rata-rata stok ÷ (COGS ÷ jumlah hari bulan). Sep = 30 hari, Okt = 31 hari. Filter Product/Kategori/Qty tidak berlaku di tab ini; filter Branch dan AM berlaku.</p>
+<div class="g">${kpi('Gross Sales',t[0].g,t[1].g,ff)}${kpi('COGS Outlet',t[0].cO,t[1].cO,ff)}${kpi('COGS (incl. Warehouse)',t[0].c,t[1].c,ff)}${kpi('COGS Outlet % Gross Sales',t[0].pcg,t[1].pcg,pc,true)}${kpi('Selisih Bahan Baku % Gross Sales',t[0].ps,t[1].ps,pc,true)}${kpi('Stok Awal Bulan',t[0].a,t[1].a,ff)}${kpi('Stok Akhir Bulan',t[0].e,t[1].e,ff)}${kpi('Stok Akhir % Gross Sales',t[0].pe,t[1].pe,pc)}${kpi('Rata-rata Stok',t[0].avg,t[1].avg,ff)}${kpi('Waste % Gross Sales',ww[0],ww[1],pc,true)}${kpi('Waste Rate (÷Penerimaan)',w0,w1,pc,true)}${kpi('Daily COGS',t[0].dc,t[1].dc,ff)}${kpi('ITR (x)',t[0].itr,t[1].itr,x=>nf(x,2))}${kpi('DIO (÷ITR) hari',t[0].dio1,t[1].dio1,d1,true)}${kpi('DIO (Daily COGS) hari',t[0].dio2,t[1].dio2,d1,true)}</div>
+<div class="g2"><div class="c"><h2>COGS vs Gross Sales (batang) &amp; COGS % Gross Sales (garis)</h2><div class="cv"><canvas id="i3"></canvas></div></div><div class="c"><h2>COGS % Gross Sales per ${lab} — Top 12 by COGS Okt (hanya yang punya Gross Sales)</h2><div class="cv"><canvas id="i4"></canvas></div></div>
+<div class="c"><h2>DIO per ${lab} (hari) — Top 12 by COGS Okt</h2><div class="cv"><canvas id="i1"></canvas></div></div><div class="c"><h2>ITR per ${lab} (x) — Top 12 by COGS Okt</h2><div class="cv"><canvas id="i2"></canvas></div></div></div>
+<div class="c"><h2>Rekap Bulanan</h2>${table(['Metrik','Sep','Okt','Δ'],R2.map(([l,a,b,g])=>`<tr><td>${l}</td><td>${g(a)}</td><td>${g(b)}</td><td>${dlt(a,b)}</td></tr>`).concat(P2.map(([l,a,b,bad])=>`<tr><td>${l}</td><td>${pc(a)}</td><td>${pc(b)}</td><td>${dpp(a,b,bad)}</td></tr>`)))}</div>
+<div class="c"><h2>Detail COGS vs Gross Sales, ITR &amp; DIO per ${lab}</h2>${table([lab,...fl('S','Sep'),...fl('O','Okt'),'Δ COGS % GS','Δ DIO'],rows.map(({n,a,b})=>`<tr><td>${n}</td>${cl(a)}${cl(b)}<td>${dpp(a.pcg,b.pcg,true)}</td><td>${dlt(a.dio2,b.dio2,true)}</td></tr>`))}</div>`;
+const[cs,co]=col(),t12=tp(rows,12),bar=(id,f)=>chart(id,{type:'bar',data:{labels:t12.map(r=>r.n),datasets:mo2(cs,co,m=>t12.map(r=>(m?r.b:r.a)[f]))}});
 bar('i1','dio2');bar('i2','itr');
+const tg=tp(rows.filter(r=>r.a.g>0||r.b.g>0),12);chart('i4',{type:'bar',data:{labels:tg.map(r=>r.n),datasets:mo2(cs,co,m=>tg.map(r=>(m?r.b:r.a).pcg))},options:{scales:{y:{title:{display:true,text:'COGS % Gross Sales'}}}}});
+chart('i3',{type:'bar',data:{labels:['Sep','Okt'],datasets:[{label:'Gross Sales',backgroundColor:'#3d8bd9',yAxisID:'y',order:1,data:t.map(x=>x.g)},{label:'COGS Outlet',backgroundColor:'#e8833a',yAxisID:'y',order:1,data:t.map(x=>x.cO)},{type:'line',label:'COGS Outlet % Gross Sales',borderColor:'#c0392b',backgroundColor:'#c0392b',borderWidth:3,pointRadius:5,yAxisID:'y1',order:0,data:t.map(x=>x.pcg)}]},options:{scales:{y:{position:'left'},y1:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'% Gross Sales'}}}}});
 }
+
 const R={sup:supply,wst:waste,log:logi,inv:inv};
 function render(){R[S.tab]()}
 function fillPick(){const p=$('#pick');p.disabled=S.g==='M';p.innerHTML=S.g==='D'?Array.from({length:31},(_,i)=>`<option value="${i+1}">Tgl ${i+1} (Sep vs Okt)</option>`).join(''):S.g==='W'?[1,2,3,4,5].map(w=>`<option value="${w}">Minggu ${w} · Sep ${wrange(0,w)} | Okt ${wrange(1,w)}</option>`).join(''):'<option>Satu bulan penuh</option>';S.pick=1}
-function fillSel(){const o=(a,l)=>`<option value="">${l}</option>`+a.map((x,i)=>`<option value="${i}">${x}</option>`).join('');$('#br').innerHTML=o(D.B,'Semua Branch');$('#pr').innerHTML=o(D.P,'Semua Product');WH=D.B.map(b=>b.startsWith('Warehouse'));const used=new Set(D.B.map((b,i)=>WH[i]?-1:D.BA[i]));$('#am').innerHTML='<option value="">Semua AM</option>'+D.AM.map((x,i)=>used.has(i)?`<option value="${i}">${x}</option>`:'').join('');$('#cat').innerHTML=o(D.CAT,'Semua Kategori');S.br=S.pr=S.am=S.cat=''}
+function fillCat(){const ok=S.tab==='sup'?[0,1,2]:D.CAT.map((_,i)=>i);if(S.cat!==''&&!ok.includes(+S.cat))S.cat='';$('#cat').innerHTML='<option value="">'+(S.tab==='sup'?'Bahan + Kemasan + Pelengkap':'Semua Kategori')+'</option>'+ok.map(i=>`<option value="${i}">${D.CAT[i]}</option>`).join('');$('#cat').value=S.cat}
+function fillSel(){const o=(a,l)=>`<option value="">${l}</option>`+a.map((x,i)=>`<option value="${i}">${x}</option>`).join('');$('#br').innerHTML=o(D.B,'Semua Branch');$('#pr').innerHTML=o(D.P,'Semua Product');WH=D.B.map(b=>b.startsWith('Warehouse'));const used=new Set(D.B.map((b,i)=>WH[i]?-1:D.BA[i]));$('#am').innerHTML='<option value="">Semua AM</option>'+D.AM.map((x,i)=>used.has(i)?`<option value="${i}">${x}</option>`:'').join('');S.br=S.pr=S.am=S.cat='';fillCat()}
 function wire(){
 $('#g').onchange=e=>{S.g=e.target.value;fillPick();render()};
 $('#pick').onchange=e=>{S.pick=+e.target.value;render()};
@@ -239,7 +307,7 @@ $('#dim').onchange=e=>{S.dim=e.target.value;render()};
 $('#br').onchange=e=>{S.br=e.target.value;render()};$('#am').onchange=e=>{S.am=e.target.value;render()};$('#cat').onchange=e=>{S.cat=e.target.value;render()};$('#pr').onchange=e=>{S.pr=e.target.value;render()};
 $('#mode').onchange=e=>{S.mode=e.target.value;render()};
 $('#rf').onclick=boot;
-$('#tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;S.tab=t;document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b===e.target));document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===t));render()};fillPick()}
+$('#tabs').onclick=e=>{const t=e.target.dataset.t;if(!t)return;S.tab=t;fillCat();document.querySelectorAll('.tabs button').forEach(b=>b.classList.toggle('on',b===e.target));document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===t));render()};fillPick()}
 let wired=0;
 async function boot(){const ld=$('#ld'),rf=$('#rf');ld.style.display='block';ld.textContent='Memuat data dari Google Sheets… (bisa beberapa detik)';rf.disabled=true;
 try{const r=await loadData();D=r.d;$('#ts').textContent=r.msg;ld.style.display='none';fillSel();if(!wired){wire();wired=1}render()}
