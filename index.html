@@ -54,7 +54,7 @@ const CFG={
   DATE_ORDER:'auto'        // 'auto' | 'DMY' | 'MDY' (urutan tanggal pada CSV Google Sheets)
 };
 const SHEETS=['Master','GR','Gross Sales','STF','CP','SMU','Waste','SO Awal','SO Akhir','GTR','GD'];
-const HR={Master:1,GR:2,'Gross Sales':2,STF:2,CP:2,SMU:2,Waste:2,'SO Awal':1,'SO Akhir':1,GTR:2,GD:2,Reguler:1,'Non Reguler':2,LMaster:1,'Deliveree Time':2}; // baris header tiap sheet
+const HR={Master:1,GR:2,'Gross Sales':2,STF:2,CP:2,SMU:2,Waste:2,'SO Awal':1,'SO Akhir':1,GTR:2,GD:1,Reguler:1,'Non Reguler':2,LMaster:1,'Deliveree Time':2}; // baris header tiap sheet
 const HK={Master:'Branch',LMaster:'Alias',GR:'Goods Receipt Number',STF:'Goods Receipt Number','Gross Sales':'Sales Date',CP:'Purchase Number',SMU:'Sales Date',Waste:'Item Journal Number','SO Awal':'Stock Opname Number','SO Akhir':'Stock Opname Number',GTR:'Transfer Number',GD:['Goods Delivery Number','Delivery Number','Transfer Number','Goods Delivery Date'],Reguler:'Area','Non Reguler':'Pickup Address','Deliveree Time':'Booking ID'};
 
 /* ============ UTIL ============ */
@@ -79,7 +79,9 @@ function sniff(R,col){if(CFG.DATE_ORDER!=='auto'){DORD=CFG.DATE_ORDER;return}DOR
 const NRM={JOGJA:'YGK',YOGYAKARTA:'YGK',JOGJAKARTA:'YGK',SOLO:'SLO',SURAKARTA:'SLO',BALI:'DPS',DENPASAR:'DPS'};
 const nrArea=c=>{const u=P(c);if(!u)return '';if(KMAP[u])return KMAP[u];if(NRM[u])return NRM[u];for(const k in KMAP)if(k.includes(u)||u.includes(k))return KMAP[k];return String(c).trim()};
 const inS=f=>!!SMIN&&f.d>=SMIN&&f.d<=SMAX;
-const toB=(p,u,q)=>{const U=String(u||'').toUpperCase();return U==='GR'||U==='ML'?q:q*(CONV[p]||1)};
+// Qty -> satuan TRANSFER (WH→Outlet). Jika unit di sheet GR/ML (satuan dasar), dibagi Convert; selain itu dianggap sudah satuan transfer.
+const toT=(p,u,q)=>{const U=String(u||'').toUpperCase();return U==='GR'||U==='ML'?q/(CONV[p]||1):q};
+const toB=toT; // SMU, CP, Waste, SO Awal/Akhir, GD otomatis ikut
 const wmin=s=>String(s||'').split(/[;,]/).reduce((a,t)=>{const m=t.trim().match(/^(\d+):(\d+)(?::(\d+))?/);return m?a+ +m[1]*60+ +m[2]+(+m[3]||0)/60:a},0);
 const MN={jan:1,feb:2,mar:3,apr:4,mei:5,may:5,jun:6,jul:7,agu:8,aug:8,sep:9,okt:10,oct:10,nov:11,des:12,dez:12,dec:12};
 const bln=b=>{const m=MN[String(b||'').trim().slice(0,3).toLowerCase()];return m?'2026-'+p2(m)+'-15':null};
@@ -95,17 +97,16 @@ const add=(k,f)=>{if(f.d)(FK[k]||(FK[k]=[])).push(f)};
 /* ============ LOAD DATA ============ */
 async function fetchSheet(id,s){const u=`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(s==='LMaster'?'Master':s)}&headers=1&range=A${HR[s]}:AZ`;
  const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const tx=await r.text();if(/^\s*</.test(tx))throw new Error('Respon HTML: cek akses Anyone with the link / ID spreadsheet');return Papa.parse(tx,{skipEmptyLines:true}).data}
-function ingestGD(rows){ // header sheet GD ada di baris 2; kolom dicari berdasarkan nama
- const T=c=>String(c??'').trim().toLowerCase();
- const hi=rows.slice(0,15).findIndex(r=>r.some(c=>T(c)==='goods delivery number'));
- if(hi<0){EMP.push('GD');return}
- const h=rows[hi].map(T),col=n=>h.indexOf(n.toLowerCase());
- const dc=col('Goods Delivery Date'),oc=col('Origin'),bc=col('Destination'),pc2=col('Product Name'),uc=col('Unit'),qc=col('Qty');
- if([dc,oc,bc,pc2,uc,qc].some(i=>i<0)){EMP.push('GD (nama kolom tidak sesuai)');return}
- const R=rows.slice(hi+1).filter(r=>nm(r[qc])>0&&T(r[pc2])!=='');
+function ingestGD(rows){
+ const hi=rows.findIndex(r=>r.length>10&&String(r[10]??'').trim()!==''&&!/^[\d.,\s-]+$/.test(String(r[10]).trim()));
+ if(hi<0||hi>15){EMP.push('GD');return}
+ const h=rows[hi].map(c=>String(c??'').trim()),R=rows.slice(hi+1).filter(r=>nm(r[10])>0&&String(r[8]??'').trim()!=='');
  if(!R.length){EMP.push('GD');return}
+ let dc=h.findIndex(x=>/delivery date|gd date/i.test(x));if(dc<0)dc=h.findIndex(x=>/date|tanggal|tgl/i.test(x));
+ if(dc<0){const r0=R[0];for(let j=0;j<r0.length;j++)if(![4,6,8,9,10].includes(j)&&pd(r0[j])){dc=j;break}}
+ if(dc<0){EMP.push('GD (kolom tanggal tidak ditemukan)');return}
  sniff(R,dc);
- for(const r of R){const d=pd(r[dc]);if(!d)continue;const pg=P(r[pc2]),x=F('GD',d,r[bc],pg,'',toB(pg,r[uc],nm(r[qc])),0,'');x.o=String(r[oc]||'').trim();x.d2=d;add('GD',x)}}
+ for(const r of R){const d=pd(r[dc]);if(!d)continue;const pg=P(r[8]),x=F('GD',d,r[6],pg,'',toB(pg,r[9],nm(r[10])),0,'');x.o=String(r[4]||'').trim();x.d2=d;add('GD',x)}}
 function ingest(sh,rows,fi){if(sh==='GD'){ingestGD(rows);return}
  const R=tbl(rows,HK[sh]);if(!R.length){EMP.push(sh);return}
  const dc={SMU:'Sales Date','Gross Sales':'Sales Date',GR:'Goods Receipt Date',STF:'Goods Receipt Date',CP:'Purchase Date',Waste:'Item Journal Date','SO Awal':'Stock Opname date','SO Akhir':'Stock Opname date',GTR:'Transfer Date',Reguler:'Pickup Time','Non Reguler':'Tanggal',GD:'Goods Delivery Date'}[sh];
@@ -117,14 +118,14 @@ function ingest(sh,rows,fi){if(sh==='GD'){ingestGD(rows);return}
   case'SMU':d=pd(r['Sales Date']);if(!d)break;f=F('SMU',d,r.Branch,P(r.Product),cat(r.Category),toB(P(r.Product),r.Unit,nm(r['Qty Total'])),nm(r['Value Total']));add('SMU',f);
     const fl=FILES[fi]||(FILES[fi]={min:d,max:d});if(d<fl.min)fl.min=d;if(d>fl.max)fl.max=d;break;
   case'Gross Sales':d=pd(r['Sales Date']);f=F('SALES',d,r.Branch,'','',nm(r['Number of Bill']),nm(r['Grand Total After Voucher']));f.a=ALIAS[(BR[f.b]||{}).wh]||'';add('SALES',f);break;
-  case'GR':d=pd(r['Goods Receipt Date']);f=F('GRIN',d,r.Destination,P(r['Product Name']),cat(r.Category),nm(r['Converted Qty']),nm(r.Total),r['Goods Receipt Number']);f.o=r.Origin;add('GRIN',f);break;
-  case'STF':d=pd(r['Goods Receipt Date']);const p=P(r['Product Name']),c=cat(r.Category),q=nm(r['Converted Qty']),v=nm(r.Total),t=r['Goods Receipt Number'];
+  case'GR':d=pd(r['Goods Receipt Date']);const pgr=P(r['Product Name']);f=F('GRIN',d,r.Destination,pgr,cat(r.Category),nm(r['Converted Qty'])/(CONV[pgr]||1),nm(r.Total),r['Goods Receipt Number']);f.o=r.Origin;add('GRIN',f);break;
+  case'STF':d=pd(r['Goods Receipt Date']);const p=P(r['Product Name']),c=cat(r.Category),q=nm(r['Converted Qty'])/(CONV[p]||1),v=nm(r.Total),t=r['Goods Receipt Number'];
     add('STFO',F('STFO',d,r.Origin,p,c,q,v,t));add('STFD',F('STFD',d,r.Destination,p,c,q,v,t));break;
   case'CP':d=pd(r['Purchase Date']);const pp=P(r['Product Name']);add('CP',F('CP',d,r.Branch,pp,cat(r.Category),toB(pp,r.Unit,nm(r['Receipt Qty'])),nm(r['Receipt Value']),r['Purchase Number']));break;
   case'Waste':d=pd(r['Item Journal Date']);const pw=P(r.Product);add('WASTE',F('WASTE',d,r.Branch,pw,cat(r.Category),toB(pw,r.Unit,nm(r.Qty)),nm(r.Total),r['Item Journal Number']));break;
   case'SO Awal':case'SO Akhir':d=pd(r['Stock Opname date']);const ps=P(r.Product);f=F(sh==='SO Awal'?'SOA':'SOZ',d,r.Branch,ps,cat(r.Category),toB(ps,r.Unit,nm(r['Opname Stock'])),nm(r.Total),r['Stock Opname Number']);f.f=fi;f.df=nm(r['Difference Value']);add(f.k,f);break;
-  case'GTR':d=pd(r['Transfer Date']);const pg=P(r['Product Name']),cv=CONV[pg]||1,t2=r['Transfer Number'],o=r['Origin Branch'];
-    const mk=(k,q,d2)=>{const x=F(k,d,r['Destination Branch'],pg,'',q*cv,0,t2);x.o=(o||'').trim();x.d2=d2;add(k,x)};
+  case'GTR':d=pd(r['Transfer Date']);const pg=P(r['Product Name']),t2=r['Transfer Number'],o=r['Origin Branch'];
+    const mk=(k,q,d2)=>{const x=F(k,d,r['Destination Branch'],pg,'',q,0,t2);x.o=(o||'').trim();x.d2=d2;add(k,x)};
     mk('GTR',nm(r['Transfer Qty']));if(nm(r['Receipt Qty'])>0)mk('GR',nm(r['Receipt Qty']),pd(r['Goods Receipt Date']));break;
   case'Reguler':{d=pd(r['Pickup Time'])||pd(r['Completed Time'])||bln(r.Bulan);const ar=String(r.Area||'').replace(/\s*\(lama\)/i,'').trim();if(!ar||/^#/.test(ar)||!String(r['Booking ID']||'').trim())break;const t=r['Booking ID'];
     add('REG',F('REG',d,ar,r['Vehicle Type'],'',1,nm(r['Total Price (INV)'])||nm(r['Total Price Sytem']),t));
@@ -189,7 +190,7 @@ const sumx=r=>r.reduce((s,f)=>({q:s.q+f.q,v:s.v+f.v,qd:s.qd+(f.qd||0),vd:s.vd+(f
 const rr=(o,a,b)=>{const fl=(a==='SALES'||b==='SALES')?'v':S.meas;const d=o&&o[b]?o[b][fl]:0;return d?(o[a]?o[a][fl]:0)/d:null};
 const tot=M=>{const T={};M.forEach(o=>{for(const k in o){const t=T[k]||(T[k]={q:0,v:0,n:0,qd:0,vd:0});t.q+=o[k].q;t.v+=o[k].v;t.n+=o[k].n;t.qd+=o[k].qd;t.vd+=o[k].vd}});return T};
 const rangeTxt=()=>S.from||S.to?`${S.from||'awal'} s/d ${S.to||'akhir'}`:'Semua periode';
-const unit=()=>S.meas==='v'?'Rp':'satuan dasar (gr/ml/pcs)';
+const unit=()=>S.meas==='v'?'Rp':'satuan transfer (WH→Outlet)';
 function rdays(){const a=S.from||DMIN,b=S.to||DMAX;return Math.max(1,(Date.parse(b)-Date.parse(a))/864e5+1)}
 /* ============ KOMPONEN UI ============ */
 const sec=(t,b,s='')=>`<section><h2>${t}</h2>${s?`<p class=sub>${s}</p>`:''}${b}</section>`;
