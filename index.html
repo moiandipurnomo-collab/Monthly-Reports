@@ -54,7 +54,7 @@ const CFG={
   DATE_ORDER:'auto'        // 'auto' | 'DMY' | 'MDY' (urutan tanggal pada CSV Google Sheets)
 };
 const SHEETS=['Master','GR','Gross Sales','STF','CP','SMU','Waste','SO Awal','SO Akhir','GTR','GD'];
-const HR={Master:1,GR:2,'Gross Sales':2,STF:2,CP:2,SMU:2,Waste:2,'SO Awal':1,'SO Akhir':1,GTR:2,GD:1,Reguler:1,'Non Reguler':2,LMaster:1,'Deliveree Time':2}; // baris header tiap sheet
+const HR={Master:1,GR:2,'Gross Sales':2,STF:2,CP:2,SMU:2,Waste:2,'SO Awal':1,'SO Akhir':1,GTR:2,GD:2,Reguler:1,'Non Reguler':2,LMaster:1,'Deliveree Time':2}; // baris header tiap sheet
 const HK={Master:'Branch',LMaster:'Alias',GR:'Goods Receipt Number',STF:'Goods Receipt Number','Gross Sales':'Sales Date',CP:'Purchase Number',SMU:'Sales Date',Waste:'Item Journal Number','SO Awal':'Stock Opname Number','SO Akhir':'Stock Opname Number',GTR:'Transfer Number',GD:['Goods Delivery Number','Delivery Number','Transfer Number','Goods Delivery Date'],Reguler:'Area','Non Reguler':'Pickup Address','Deliveree Time':'Booking ID'};
 
 /* ============ UTIL ============ */
@@ -95,16 +95,17 @@ const add=(k,f)=>{if(f.d)(FK[k]||(FK[k]=[])).push(f)};
 /* ============ LOAD DATA ============ */
 async function fetchSheet(id,s){const u=`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(s==='LMaster'?'Master':s)}&headers=1&range=A${HR[s]}:AZ`;
  const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const tx=await r.text();if(/^\s*</.test(tx))throw new Error('Respon HTML: cek akses Anyone with the link / ID spreadsheet');return Papa.parse(tx,{skipEmptyLines:true}).data}
-function ingestGD(rows){
- const hi=rows.findIndex(r=>r.length>10&&String(r[10]??'').trim()!==''&&!/^[\d.,\s-]+$/.test(String(r[10]).trim()));
- if(hi<0||hi>15){EMP.push('GD');return}
- const h=rows[hi].map(c=>String(c??'').trim()),R=rows.slice(hi+1).filter(r=>nm(r[10])>0&&String(r[8]??'').trim()!=='');
+function ingestGD(rows){ // header sheet GD ada di baris 2; kolom dicari berdasarkan nama
+ const T=c=>String(c??'').trim().toLowerCase();
+ const hi=rows.slice(0,15).findIndex(r=>r.some(c=>T(c)==='goods delivery number'));
+ if(hi<0){EMP.push('GD');return}
+ const h=rows[hi].map(T),col=n=>h.indexOf(n.toLowerCase());
+ const dc=col('Goods Delivery Date'),oc=col('Origin'),bc=col('Destination'),pc2=col('Product Name'),uc=col('Unit'),qc=col('Qty');
+ if([dc,oc,bc,pc2,uc,qc].some(i=>i<0)){EMP.push('GD (nama kolom tidak sesuai)');return}
+ const R=rows.slice(hi+1).filter(r=>nm(r[qc])>0&&T(r[pc2])!=='');
  if(!R.length){EMP.push('GD');return}
- let dc=h.findIndex(x=>/delivery date|gd date/i.test(x));if(dc<0)dc=h.findIndex(x=>/date|tanggal|tgl/i.test(x));
- if(dc<0){const r0=R[0];for(let j=0;j<r0.length;j++)if(![4,6,8,9,10].includes(j)&&pd(r0[j])){dc=j;break}}
- if(dc<0){EMP.push('GD (kolom tanggal tidak ditemukan)');return}
  sniff(R,dc);
- for(const r of R){const d=pd(r[dc]);if(!d)continue;const pg=P(r[8]),x=F('GD',d,r[6],pg,'',toB(pg,r[9],nm(r[10])),0,'');x.o=String(r[4]||'').trim();x.d2=d;add('GD',x)}}
+ for(const r of R){const d=pd(r[dc]);if(!d)continue;const pg=P(r[pc2]),x=F('GD',d,r[bc],pg,'',toB(pg,r[uc],nm(r[qc])),0,'');x.o=String(r[oc]||'').trim();x.d2=d;add('GD',x)}}
 function ingest(sh,rows,fi){if(sh==='GD'){ingestGD(rows);return}
  const R=tbl(rows,HK[sh]);if(!R.length){EMP.push(sh);return}
  const dc={SMU:'Sales Date','Gross Sales':'Sales Date',GR:'Goods Receipt Date',STF:'Goods Receipt Date',CP:'Purchase Date',Waste:'Item Journal Date','SO Awal':'Stock Opname date','SO Akhir':'Stock Opname date',GTR:'Transfer Date',Reguler:'Pickup Time','Non Reguler':'Tanggal',GD:'Goods Delivery Date'}[sh];
