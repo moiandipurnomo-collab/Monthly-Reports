@@ -24,7 +24,7 @@ th,td{padding:6px 8px;border-bottom:1px solid var(--bd);text-align:right;white-s
 th{position:sticky;top:0;background:#12294f;z-index:1}tr[data-k]{cursor:pointer}tr[data-k]:hover td{background:rgba(47,140,245,.22)}
 .up{color:#4ade80}.dn{color:#f87171}.cmp{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center}
 #modal{display:none;position:fixed;inset:0;background:rgba(2,8,20,.75);z-index:20;align-items:center;justify-content:center;padding:14px}#modal.show{display:flex}
-#mb{background:var(--card);border-radius:12px;max-width:900px;width:100%;max-height:90vh;overflow:auto;padding:18px;position:relative}
+#mb{background:var(--card);border-radius:12px;max-width:1100px;width:100%;max-height:90vh;overflow:auto;padding:18px;position:relative}
 .x{position:absolute;right:12px;top:8px;border:0;background:none;font-size:22px;color:var(--tx);cursor:pointer}
 .warn{background:#3b2a05;color:#fde68a;padding:8px 12px;border-radius:8px;margin-bottom:10px;font-size:12px}
 </style></head><body>
@@ -64,7 +64,7 @@ const COL={GTR:'#60a5fa',GRWH:'#a78bfa',GD:'#0ea5e9',GR:'#10b981',CP:'#f59e0b',S
 const DL={b:'Branch',p:'Product',am:'AM',c:'Kategori'},DAYS=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'];
 const CT={BUAH:'Buah',BAHAN:'Bahan',KEMASAN:'Kemasan',PELENGKAP:'Pelengkap'};
 const cat=c=>CT[String(c||'').trim().toUpperCase()]||'Data Lainnya',P=s=>String(s||'').trim().toUpperCase();
-let LOGI_POP={},DTM={},EMP=[],SMIN='',SMAX='',KMAP={},FK={},FILES=[],BR={},CONV={},ALIAS={},PRICE={},MONTHS=[],DMIN='',DMAX='',DORD='DMY',CH={};
+let RK={},LP={},LOGI_POP={},DTM={},EMP=[],SMIN='',SMAX='',KMAP={},FK={},FILES=[],BR={},CONV={},ALIAS={},PRICE={},MONTHS=[],DMIN='',DMAX='',DORD='DMY',CH={};
 const S={tab:'supply',gran:'month',dim:'b',meas:'v',from:'',to:'',cat:'all',loc:'all',fp:'',fa:'',fb:'',A:'',B:'',cm:''};
 const fm=n=>{if(n==null||isNaN(n))return '–';const a=Math.abs(n);return a>=1e9?(n/1e9).toFixed(2)+' M':a>=1e6?(n/1e6).toFixed(2)+' jt':a>=1e4?(n/1e3).toFixed(1)+' rb':n.toLocaleString('id-ID',{maximumFractionDigits:1})};
 const pc=x=>x==null||!isFinite(x)?'–':(x*100).toFixed(1)+'%';
@@ -95,7 +95,18 @@ const add=(k,f)=>{if(f.d)(FK[k]||(FK[k]=[])).push(f)};
 /* ============ LOAD DATA ============ */
 async function fetchSheet(id,s){const u=`https://docs.google.com/spreadsheets/d/${id}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(s==='LMaster'?'Master':s)}&headers=1&range=A${HR[s]}:AZ`;
  const r=await fetch(u);if(!r.ok)throw new Error('HTTP '+r.status);const tx=await r.text();if(/^\s*</.test(tx))throw new Error('Respon HTML: cek akses Anyone with the link / ID spreadsheet');return Papa.parse(tx,{skipEmptyLines:true}).data}
-function ingest(sh,rows,fi){const R=tbl(rows,HK[sh]);if(!R.length){EMP.push(sh);return}
+function ingestGD(rows){
+ const hi=rows.findIndex(r=>r.length>10&&String(r[10]??'').trim()!==''&&!/^[\d.,\s-]+$/.test(String(r[10]).trim()));
+ if(hi<0||hi>15){EMP.push('GD');return}
+ const h=rows[hi].map(c=>String(c??'').trim()),R=rows.slice(hi+1).filter(r=>nm(r[10])>0&&String(r[8]??'').trim()!=='');
+ if(!R.length){EMP.push('GD');return}
+ let dc=h.findIndex(x=>/delivery date|gd date/i.test(x));if(dc<0)dc=h.findIndex(x=>/date|tanggal|tgl/i.test(x));
+ if(dc<0){const r0=R[0];for(let j=0;j<r0.length;j++)if(![4,6,8,9,10].includes(j)&&pd(r0[j])){dc=j;break}}
+ if(dc<0){EMP.push('GD (kolom tanggal tidak ditemukan)');return}
+ sniff(R,dc);
+ for(const r of R){const d=pd(r[dc]);if(!d)continue;const pg=P(r[8]),x=F('GD',d,r[6],pg,'',toB(pg,r[9],nm(r[10])),0,'');x.o=String(r[4]||'').trim();x.d2=d;add('GD',x)}}
+function ingest(sh,rows,fi){if(sh==='GD'){ingestGD(rows);return}
+ const R=tbl(rows,HK[sh]);if(!R.length){EMP.push(sh);return}
  const dc={SMU:'Sales Date','Gross Sales':'Sales Date',GR:'Goods Receipt Date',STF:'Goods Receipt Date',CP:'Purchase Date',Waste:'Item Journal Date','SO Awal':'Stock Opname date','SO Akhir':'Stock Opname date',GTR:'Transfer Date',Reguler:'Pickup Time','Non Reguler':'Tanggal',GD:'Goods Delivery Date'}[sh];
  if(dc)sniff(R,dc);
  if(sh==='Master'){R.forEach(r=>{if(r.Branch)BR[r.Branch.trim()]={am:(r.AM||'-').trim(),wh:(r.WH||'').trim()};if(r.Product)CONV[P(r.Product)]=nm(r.Convert)||1});return}
@@ -114,8 +125,6 @@ function ingest(sh,rows,fi){const R=tbl(rows,HK[sh]);if(!R.length){EMP.push(sh);
   case'GTR':d=pd(r['Transfer Date']);const pg=P(r['Product Name']),cv=CONV[pg]||1,t2=r['Transfer Number'],o=r['Origin Branch'];
     const mk=(k,q,d2)=>{const x=F(k,d,r['Destination Branch'],pg,'',q*cv,0,t2);x.o=(o||'').trim();x.d2=d2;add(k,x)};
     mk('GTR',nm(r['Transfer Qty']));if(nm(r['Receipt Qty'])>0)mk('GR',nm(r['Receipt Qty']),pd(r['Goods Receipt Date']));break;
-  case'GD':{d=pd(gc(r,'Goods Delivery Date','Delivery Date','GD Date','Transfer Date'));const pg=P(gc(r,'Product Name','Product')),cv=CONV[pg]||1,q=nm(gc(r,'Delivery Qty','GD Qty','Qty Delivery','Qty'));if(!d||!(q>0))break;
-    const x=F('GD',d,gc(r,'Destination Branch','Destination'),pg,'',q*cv,0,gc(r,'Goods Delivery Number','Delivery Number','Transfer Number'));x.o=String(gc(r,'Origin Branch','Origin')).trim();x.d2=d;add('GD',x);break}
   case'Reguler':{d=pd(r['Pickup Time'])||pd(r['Completed Time'])||bln(r.Bulan);const ar=String(r.Area||'').replace(/\s*\(lama\)/i,'').trim();if(!ar||/^#/.test(ar)||!String(r['Booking ID']||'').trim())break;const t=r['Booking ID'];
     add('REG',F('REG',d,ar,r['Vehicle Type'],'',1,nm(r['Total Price (INV)'])||nm(r['Total Price Sytem']),t));
     if(nm(r['Biaya Tol'])>0)add('TOL',F('TOL',d,ar,r['Vehicle Type'],'',1,nm(r['Biaya Tol']),t));
@@ -132,10 +141,13 @@ function post(){['SMU','GTR','GD','GR','GRIN','SALES','CP','WASTE','STFO','STFD'
  FK.GRWH=FK.GRIN.filter(f=>f.b.startsWith('Warehouse')).map(f=>Object.assign({},f,{k:'GRWH'}));
  const fifo=(lots,outs,mk)=>{lots.sort((x,y)=>x.d<y.d?-1:1);outs.sort((x,y)=>x.d<y.d?-1:1);let i=0;
   for(const f of outs){let rem=f.q;while(rem>1e-9&&i<lots.length&&lots[i].d<=f.d){const l=lots[i],t=Math.min(rem,l.q);mk(f,t,(Date.parse(f.d)-Date.parse(l.d))/864e5);rem-=t;l.q-=t;if(l.q<1e-9)i++}}};
- // Warehouse: lot masuk = GR ke WH, keluar = GD dari WH (tgl GD). qd = qty x hari, vd = nilai x hari
- FK.WHF=[];const WG={};FK.GRWH.forEach(f=>(WG[f.b+'|'+f.p]||(WG[f.b+'|'+f.p]={l:[],o:[]})).l.push({d:f.d,q:f.q}));
- FK.GD.forEach(f=>{if(!(f.o||'').startsWith('Warehouse')||!f.d2)return;const g=WG[f.o+'|'+f.p];if(g)g.o.push({d:f.d2,q:f.q,c:f.c,t:f.t,b:f.o,p:f.p})});
- for(const g of Object.values(WG))fifo(g.l,g.o,(f,t,dy)=>{const pr=PRICE[f.p]||0;FK.WHF.push({k:'WHF',d:f.d,b:f.b,p:f.p,c:f.c,q:t,v:t*pr,qd:t*dy,vd:t*pr*dy,t:f.t,am:'-'})});
+// Warehouse: lot masuk = GR + STF diterima di Warehouse; keluar = GR Outlet yang dikirim dari gudang terkait + STF antar gudang. qd = qty x hari, vd = nilai x hari
+ FK.WHF=[];const WG={},wk=(b,p)=>b+'|'+p;FK.GRWH.forEach(f=>(WG[wk(f.b,f.p)]||(WG[wk(f.b,f.p)]={l:[],o:[]})).l.push({d:f.d,q:f.q}));
+ FK.STFD.forEach(f=>{if(f.b.startsWith('Warehouse'))(WG[wk(f.b,f.p)]||(WG[wk(f.b,f.p)]={l:[],o:[]})).l.push({d:f.d,q:f.q})});
+ FK.GRIN.forEach(f=>{const o=String(f.o||'').trim(),g=WG[wk(o,f.p)];if(g&&o.startsWith('Warehouse')&&!f.b.startsWith('Warehouse'))g.o.push({d:f.d,q:f.q,c:f.c,t:f.t,b:o,p:f.p,src:'GR'})});
+ const stw=new Set(FK.STFD.filter(f=>f.b.startsWith('Warehouse')).map(f=>f.t+'|'+f.p));
+ FK.STFO.forEach(f=>{const g=WG[wk(f.b,f.p)];if(g&&f.b.startsWith('Warehouse')&&stw.has(f.t+'|'+f.p))g.o.push({d:f.d,q:f.q,c:f.c,t:f.t,b:f.b,p:f.p,src:'STF'})});
+ for(const g of Object.values(WG))fifo(g.l,g.o,(f,t,dy)=>{const pr=PRICE[f.p]||0;FK.WHF.push({k:'WHF',d:f.d,b:f.b,p:f.p,c:f.c,q:t,v:t*pr,qd:t*dy,vd:t*pr*dy,t:f.t,am:'-',src:f.src})});
  // Outlet: lot masuk = GR/STF terima/CP/SO Awal; keluar = SMU (terjual) + Waste (terbuang)
  FK.OUTF=[];const OG={},gk=f=>f.b+'|'+f.p;
  [FK.GRIN,FK.STFD,FK.CP,FK.SOA].forEach(a=>a.forEach(f=>{if(f.b.startsWith('Warehouse'))return;(OG[gk(f)]||(OG[gk(f)]={l:[],o:[]})).l.push({d:f.d,q:f.q})}));
@@ -161,7 +173,8 @@ function fillFilters(){const o=x=>`<option value="${esc(x)}">`;const so=(l,v)=>'
  $('#fp').innerHTML=so(Object.keys(CONV).sort(),S.fp);$('#fb').innerHTML=so([...new Set(Object.keys(BR).concat(Object.keys(ALIAS)))].sort(),S.fb);const ams=[...new Set(Object.values(BR).map(b=>b.am).filter(Boolean))].sort();
  $('#fa').innerHTML='<option value="">Semua</option>'+ams.map(a=>`<option ${a===S.fa?'selected':''}>${esc(a)}</option>`).join('')}
 /* ============ ENGINE ============ */
-function flt(f,nd){if(!nd&&((S.from&&f.d<S.from)||(S.to&&f.d>S.to)))return false;if(S.tab==='logi')return true;
+const SUPC=['Bahan','Kemasan','Pelengkap'];
+function flt(f,nd){if(S.tab==='supply'&&f.k==='SMU'&&!SUPC.includes(f.c))return false;if(!nd&&((S.from&&f.d<S.from)||(S.to&&f.d>S.to)))return false;if(S.tab==='logi')return true;
  const sl=f.k==='SALES';if(S.fp&&!sl&&f.p!==S.fp)return false;if(S.fb&&f.b!==S.fb)return false;if(S.fa&&f.am!==S.fa)return false;
  return(S.cat==='all'||sl||f.c===S.cat)&&(S.loc==='all'||(S.loc==='wh')===f.b.startsWith('Warehouse'))}
 function bk(f){const d=f.d,g=S.gran;if(S.tab==='waste'&&g==='week')return'w'+wd(d);return g==='day'?d:g==='week'?mon(d):g==='month'?d.slice(0,7):d.slice(0,4)}
@@ -182,7 +195,8 @@ const sec=(t,b,s='')=>`<section><h2>${t}</h2>${s?`<p class=sub>${s}</p>`:''}${b}
 const card=(l,v,s='')=>`<div class=kpi><span>${l}</span><b>${v}</b><i>${s}</i></div>`;
 const cv=(id,h=320)=>`<div class=cv style="height:${h}px"><canvas id="${id}"></canvas></div>`;
 function ch(id,cfg){if(CH[id])CH[id].destroy();const el=document.getElementById(id);if(!el)return;
- cfg.type=cfg.type||'bar';cfg.options=Object.assign({responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},hover:{mode:'index',intersect:false}},cfg.options||{});CH[id]=new Chart(el,cfg)}
+ cfg.type=cfg.type||'bar';cfg.options=Object.assign({responsive:true,maintainAspectRatio:false,interaction:{mode:'index',intersect:false},hover:{mode:'index',intersect:false}},cfg.options||{});CH[id]=new Chart(el,cfg);el.style.cursor=cfg.options.onClick?'pointer':''}
+const clk=fn=>(e,els,c)=>{const a=c.getElementsAtEventForMode(e,'index',{intersect:false},true);if(a.length)fn(c.data.labels[a[0].index])};
 const bar=(k,data,l)=>({type:'bar',label:l||KL[k],data,backgroundColor:COL[k]+'cc',hoverBackgroundColor:COL[k],borderRadius:2});
 const line=(k,data,l,ax='y',dash)=>({type:'line',label:l||KL[k],data,borderColor:COL[k]||'#334155',backgroundColor:COL[k]||'#334155',tension:.25,pointRadius:2,pointHoverRadius:6,yAxisID:ax,borderDash:dash||[]});
 const tipPct=(A,list,base)=>({callbacks:{footer:it=>{const i=it[0].dataIndex;return['— % terhadap '+base+' —',...list.map(k=>`${KL[k]}: ${pc(A[base][i]?Math.abs(A[k][i])/A[base][i]:null)}`)]}}});
@@ -204,7 +218,7 @@ function vSupply(JS){const K=['GRWH','GTR','GD','GR','CP','SMU'],M=roll(K,bk),ke
  JS.push(()=>ch('c1',{data:{labels:keys.map(lab),datasets:[bar('GRWH',A.GRWH),bar('GTR',A.GTR),bar('GD',A.GD),bar('GR',A.GR),line('SMU',A.SMU)]},options:{plugins:{tooltip:tipPct(A,['GRWH','GTR','GD','GR','CP'],'SMU')}}}));
  JS.push(()=>ch('c2',{type:'line',data:{labels:keys.map(lab),datasets:['GRWH','GTR','GD','GR','CP'].map(k=>line(k,A[k].map((x,i)=>A.SMU[i]?x/A.SMU[i]*100:null),'% '+KL[k]+'/SMU'))},options:{scales:{y:{title:{display:true,text:'% terhadap SMU'}}},plugins:{tooltip:tipPct(A,['GRWH','GTR','GD','GR','CP'],'SMU')}}}));
  return sec('1. Ringkasan Supply Service Level',`<div class=kg>${card('GR Warehouse (dari supplier)',fm(val(T,'GRWH')),'stok masuk gudang')}${card('GTR (permintaan)',fm(val(T,'GTR')),unit())}${card('GD (dikirim WH)',fm(val(T,'GD')),'Fill rate '+pc(rr(T,'GD','GTR')))}${card('GR (diterima outlet)',fm(val(T,'GR')),pc(rr(T,'GR','GD'))+' dari GD')}${card('CP (beli langsung)',fm(val(T,'CP')),pc(rr(T,'CP','SMU'))+' dari SMU')}${card('SMU (pemakaian)',fm(val(T,'SMU')),'GR/SMU '+pc(rr(T,'GR','SMU')))}</div>`,rangeTxt())+
- sec('2. Grafik','<div class=two><div>'+cv('c1')+'</div><div>'+cv('c2')+'</div></div>','Arahkan kursor ke grafik untuk melihat %GTR, %GD, %GR, %CP terhadap SMU.')+
+ sec('2. Grafik','<div class=two><div>'+cv('c1')+'</div><div>'+cv('c2')+'</div></div>','SMU pada tab ini hanya kategori Bahan, Kemasan, dan Pelengkap. Arahkan kursor ke grafik untuk melihat %GTR, %GD, %GR, %CP terhadap SMU.')+
  sec(`3. Rincian per ${DL[S.dim]}`,dimTable(K,ratios,'SMU',null),'Klik baris untuk detail (jumlah & transaksi terbanyak).')+
  sec('4. Pembanding antar bulan',cmpBlock(K,ratios,null,JS))}
 
@@ -226,7 +240,7 @@ function vLogi(JS){
  if(!LM.includes(S.LA))S.LA=LM[LM.length-2]||LM[0];if(!LM.includes(S.LB))S.LB=LM[LM.length-1];
  const A=S.LA,B=S.LB,MS=[A,B],CL=['#38bdf8','#f59e0b'],TM={},WM={};
  FK.TOL.forEach(f=>TM[f.t]=(TM[f.t]||0)+f.v);FK.WAIT.forEach(f=>WM[f.t]=(WM[f.t]||0)+f.v);
- const TR={},NRR={},G={};LM.forEach(m=>{TR[m]=FK.REG.filter(f=>f.d.startsWith(m)).map(f=>[f.b,f.p,f.v,f.on||0,f.late||0,TM[f.t]||0,WM[f.t]||0]);NRR[m]=FK.NR.filter(f=>f.d.startsWith(m));G[m]=FK.SALES.filter(f=>f.d.startsWith(m)).reduce((x,f)=>x+f.v,0)});
+ const TR={},NRR={},G={};LM.forEach(m=>{TR[m]=FK.REG.filter(f=>f.d.startsWith(m)).map(f=>[f.b,f.p,f.v,f.on||0,f.late||0,TM[f.t]||0,WM[f.t]||0,f.d,f.t]);NRR[m]=FK.NR.filter(f=>f.d.startsWith(m));G[m]=FK.SALES.filter(f=>f.d.startsWith(m)).reduce((x,f)=>x+f.v,0)});
  const sm=(m,i)=>TR[m].reduce((x,r)=>x+r[i],0),dl=m=>sm(m,2),nr=m=>NRR[m].reduce((x,f)=>x+f.v,0),tt=m=>dl(m)+nr(m),P=(x,m)=>G[m]?x/G[m]:null,ot=m=>{const a=sm(m,3),b=sm(m,4);return a+b?a/(a+b):null};
  const dlt=(a,b,inv)=>a?`<span class="${(b>=a)!==!!inv?'up':'dn'}">${b>=a?'▲':'▼'} ${(Math.abs(b-a)/Math.abs(a)*100).toFixed(1)}%</span>`:'–';
  const dpp=(a,b,inv)=>a==null||b==null?'–':`<span class="${(b>=a)!==!!inv?'up':'dn'}">${b>=a?'▲':'▼'} ${(Math.abs(b-a)*100).toFixed(2)} pp</span>`;
@@ -243,21 +257,35 @@ function vLogi(JS){
  const prim=S.lv==='v'?1:0,pl=prim?'Jenis Kendaraan':'Area',sl=prim?'Area':'Jenis Kendaraan',sel=S.lsel&&(by(A,prim).has(S.lsel)||by(B,prim).has(S.lsel))?S.lsel:null;
  const NA=MS.map(m=>{const r=new Map();NRR[m].forEach(f=>{const a=r.get(f.p)||[0,0,0,0];a[0]+=f.v;a[1]+=f.q;a[2]+=f.w||0;a[3]++;r.set(f.p,a)});return r}),nz=[0,0,0,0],nks=[...new Set([...NA[0].keys(),...NA[1].keys()])].sort((x,y)=>((NA[1].get(y)||[0])[0])-((NA[1].get(x)||[0])[0]));
  const nsum=m=>{const t=[0,0,0,0];NA[m].forEach(a=>a.forEach((v,n)=>t[n]+=v));return t},nrow=(k,x,y)=>td([k,...[x,y].flatMap(z=>[z[3],fm(z[0]),fm(z[1]),fm(z[2])]),dlt(x[0],y[0],1)]);
- const nrd=m=>{const R=NRR[m].slice().sort((a,b)=>a.d<b.d?-1:1);return tw(['Tanggal','Kota Pengirim','Area Tujuan','Biaya','Muatan','Qty','Berat'],R.map(f=>td([f.d,esc(f.b),esc(f.p),fm(f.v),esc(f.load||'–'),fm(f.q),fm(f.w||0)])).concat(td(['<b>Total</b>','','',`<b>${fm(nr(m))}</b>`,'',`<b>${fm(R.reduce((x,f)=>x+f.q,0))}</b>`,`<b>${fm(R.reduce((x,f)=>x+(f.w||0),0))}</b>`])))};
+ const nrd=(m,fl)=>{const R=NRR[m].filter(f=>!fl||fl(f)).slice().sort((a,b)=>a.d<b.d?-1:1);return tw(['Tanggal','Kota Pengirim','Area Tujuan','Biaya','Muatan','Qty','Berat'],R.map(f=>td([f.d,esc(f.b),esc(f.p),fm(f.v),esc(f.load||'–'),fm(f.q),fm(f.w||0)])).concat(td(['<b>Total</b>','','',`<b>${fm(R.reduce((x,f)=>x+f.v,0))}</b>`,'',`<b>${fm(R.reduce((x,f)=>x+f.q,0))}</b>`,`<b>${fm(R.reduce((x,f)=>x+(f.w||0),0))}</b>`])))};
  const top=i=>{const k=keys(i);return k.ks.slice(0,15).map(x=>x)},dsm=(i,ks)=>MS.map((m,n)=>({label:m,data:ks.map(k=>(by(m,i).get(k)||[0])[0]),backgroundColor:CL[n]}));
  const ka=top(0),kv=top(1);
+ const show=h=>{$('#mb').innerHTML=h;$('#modal').classList.add('show')};
+ const NAg=fn=>MS.map(m=>{const r=new Map();NRR[m].forEach(f=>{const k=fn(f),a=r.get(k)||[0];a[0]+=f.v;r.set(k,a)});return r}),topN=M=>[...new Set([...M[0].keys(),...M[1].keys()])].sort((x,y)=>((M[1].get(y)||[0])[0])-((M[1].get(x)||[0])[0])).slice(0,15),dsn=(M,ks)=>MS.map((m,n)=>({label:m,data:ks.map(k=>(M[n].get(k)||[0])[0]),backgroundColor:CL[n]}));
+ const NPm=NAg(f=>f.p||'(kosong)'),nkp=topN(NPm);
+ LP.reg=(idx,key)=>{const f=x=>x[idx]===key,pl2=idx?'Jenis Kendaraan':'Area',ol=idx?'Area':'Jenis Kendaraan',ag=MS.map(m=>by(m,idx,f).get(key)||Z);
+  const cd=(l,g,fmt,inv)=>card(l,fmt(g(ag[1])),`${A}: ${fmt(g(ag[0]))} • ${dlt(g(ag[0]),g(ag[1]),inv)}`);
+  let h=`<button class=x>×</button><h3>Reguler — ${pl2}: ${esc(key)}</h3><p class=sub>Perbandingan ${A} vs ${B}</p><div class=kg>`+cd('Trip',a=>a[1],fm)+cd('Biaya',a=>a[0],fm,1)+cd('Rata²/Trip',a=>av(a),fm,1)+cd('Biaya Tol',a=>a[4],fm,1)+cd('Waktu Tunggu',a=>a[5],fm,1)+cd('On-Time Rate',a=>a[2]+a[3]?a[2]/(a[2]+a[3]):null,pc)+'</div>';
+  h+=`<h3 style="margin:14px 0 6px">Rincian per ${ol}</h3>`+dtbl(1-idx,ol,f,false);
+  const L=[];MS.forEach(m=>TR[m].filter(f).forEach(x=>L.push(x)));L.sort((a,b)=>a[7]<b[7]?-1:1);
+  h+=`<h3 style="margin:14px 0 6px">Daftar Pengiriman (${L.length})</h3>`+tw(['Tanggal','Booking ID','Area','Kendaraan','Biaya','Tol','Waktu Tunggu','Status'],L.slice(0,300).map(x=>td([x[7],esc(x[8]||'–'),esc(x[0]),esc(x[1]),fm(x[2]),fm(x[5]),fm(x[6]),x[4]?`Terlambat (${x[4]})`:x[3]?'On Time':'–'])))+(L.length>300?'<p class=sub>Menampilkan 300 pengiriman pertama.</p>':'');show(h)};
+ LP.nr=(kind,key)=>{const fn=f=>(f.p||'(kosong)')===key,lbl='Area Tujuan';
+  const sx=MS.map(m=>{const r=NRR[m].filter(fn);return[r.length,r.reduce((x,f)=>x+f.v,0),r.reduce((x,f)=>x+f.q,0),r.reduce((x,f)=>x+(f.w||0),0)]});
+  const cd=(l,i,inv)=>card(l,fm(sx[1][i]),`${A}: ${fm(sx[0][i])} • ${dlt(sx[0][i],sx[1][i],inv)}`);
+  show(`<button class=x>×</button><h3>Non Reguler — ${lbl}: ${esc(key)}</h3><p class=sub>Perbandingan ${A} vs ${B}</p><div class=kg>${cd('Pengiriman',0)}${cd('Biaya',1,1)}${cd('Qty',2)}${cd('Berat',3)}</div>`+MS.map(m=>`<h3 style="margin:14px 0 6px">${m} — ${NRR[m].filter(fn).length} pengiriman</h3>`+nrd(m,fn)).join(''))};
  JS.push(()=>{
   ch('c1',{data:{labels:LM,datasets:[{type:'bar',label:'Reguler',data:LM.map(dl),backgroundColor:'#3d8bd9',stack:'s'},{type:'bar',label:'Non Reguler',data:LM.map(nr),backgroundColor:'#8b7bf0',stack:'s'},{type:'line',label:'Gross Sales',data:LM.map(m=>G[m]||null),yAxisID:'y1',borderColor:'#2dd4bf',backgroundColor:'#2dd4bf',borderWidth:3,pointRadius:4}]},options:{scales:{x:{stacked:true},y:{stacked:true,title:{display:true,text:'Biaya kirim (Rp)'}},y1:{position:'right',grid:{drawOnChartArea:false},title:{display:true,text:'Gross Sales (Rp)'}}},plugins:{tooltip:{callbacks:{footer:it=>{const m=LM[it[0].dataIndex];return['Reguler: '+pc(P(dl(m),m)),'Non Reguler: '+pc(P(nr(m),m)),'Total: '+pc(P(tt(m),m))+' dari Gross Sales']}}}}}});
   ch('c2',{data:{labels:['Biaya Tol','Biaya Waktu Tunggu'],datasets:MS.map((m,n)=>({label:m,data:[sm(m,5),sm(m,6)],backgroundColor:CL[n]}))},options:{plugins:{tooltip:{callbacks:{label:c=>`${c.dataset.label}: Rp ${fm(c.parsed.y)} (${pc(dl(c.dataset.label)?c.parsed.y/dl(c.dataset.label):null)} dari biaya reguler)`}}}}});
-  ch('c3',{data:{labels:ka,datasets:dsm(0,ka)}});
+  ch('c3',{data:{labels:ka,datasets:dsm(0,ka)},options:{onClick:clk(k=>LP.reg(0,k))}});
   ch('c4',{data:{labels:LM,datasets:[{label:'On Time',data:LM.map(m=>sm(m,3)),backgroundColor:'#2e9e6b',stack:'s'},{label:'Terlambat',data:LM.map(m=>sm(m,4)),backgroundColor:'#d9534f',stack:'s'}]},options:{scales:{x:{stacked:true},y:{stacked:true}}}});
-  ch('c5',{data:{labels:kv,datasets:dsm(1,kv)}})});
+  ch('c5',{data:{labels:kv,datasets:dsm(1,kv)},options:{onClick:clk(k=>LP.reg(1,k))}});
+  ch('c6',{data:{labels:nkp,datasets:dsn(NPm,nkp)},options:{onClick:clk(k=>LP.nr('a',k))}});});
  LOGI_POP={};MS.forEach(m=>LOGI_POP[m]=nrd(m));
  return sec('1. Ringkasan Logistic Distribution',`<div class=cmp><label>Bulan A <select data-s=LA>${opts(A)}</select></label><label>Bulan B <select data-s=LB>${opts(B)}</select></label></div><div class=kg>${kc('Biaya Reguler',dl,fm,1)}${kc('Biaya Non Reguler',nr,fm,1)}${kc('Total Biaya Pengiriman',tt,fm,1)}${kc('Gross Sales',m=>G[m],fm)}${kc('Reguler % Gross Sales',m=>P(dl(m),m),pc,1,1)}${kc('Non Reguler % Gross Sales',m=>P(nr(m),m),pc,1,1)}${kc('Total Pengiriman % Gross Sales',m=>P(tt(m),m),pc,1,1)}${kc('Biaya Tol (Reguler)',m=>sm(m,5),fm,1)}${kc('Biaya Waktu Tunggu (Reguler)',m=>sm(m,6),fm,1)}${kc('On-Time Rate',ot,pc,0,1)}</div>`,`Data Sep dan sesudahnya • tidak terpengaruh filter tanggal (perbandingan bulanan). Tol dan Waktu Tunggu tidak ditambahkan ke Total Price INV.`)+
- sec('2. Grafik','<div class=two><div><h3>Reguler + Non Reguler vs Gross Sales</h3>'+cv('c1')+'</div><div><h3>Biaya Tol vs Waktu Tunggu</h3>'+cv('c2')+'</div><div><h3>Reguler — Biaya per Area</h3>'+cv('c3')+'</div><div><h3>On Time vs Terlambat (jumlah tujuan)</h3>'+cv('c4')+'</div><div><h3>Reguler — Biaya per Jenis Kendaraan</h3>'+cv('c5')+'</div></div>','Arahkan kursor pada grafik untuk melihat % terhadap Gross Sales / biaya reguler.')+
+ sec('2. Grafik','<div class=two><div><h3>Reguler + Non Reguler vs Gross Sales</h3>'+cv('c1')+'</div><div><h3>Biaya Tol vs Waktu Tunggu</h3>'+cv('c2')+'</div><div><h3>Reguler — Biaya per Area</h3>'+cv('c3')+'</div><div><h3>On Time vs Terlambat (jumlah tujuan)</h3>'+cv('c4')+'</div><div><h3>Reguler — Biaya per Jenis Kendaraan</h3>'+cv('c5')+'</div><div><h3>Non Reguler — Biaya per Area Tujuan</h3>'+cv('c6')+'</div>'+'</div>','Arahkan kursor pada grafik untuk melihat % terhadap Gross Sales / biaya reguler. Klik batang grafik Reguler (Area, Jenis Kendaraan) atau Non Reguler (Area Tujuan) untuk membuka detail dalam pop up.')+
  sec('3. Perbandingan Biaya Pengiriman vs Gross Sales',tw(['Bulan','Reguler','Non Reguler','Total Pengiriman','Gross Sales','Reguler %','Non Reguler %','Total %'],LM.map(m=>td([m,fm(dl(m)),fm(nr(m)),fm(tt(m)),fm(G[m]),pc(P(dl(m),m)),pc(P(nr(m),m)),pc(P(tt(m),m))])).concat(td([`Δ ${B} vs ${A}`,dlt(dl(A),dl(B),1),dlt(nr(A),nr(B),1),dlt(tt(A),tt(B),1),dlt(G[A],G[B]),dpp(P(dl(A),A),P(dl(B),B),1),dpp(P(nr(A),A),P(nr(B),B),1),dpp(P(tt(A),A),P(tt(B),B),1)]))))+
  sec('4. Ringkasan On-Time (Reguler)',tw(['Bulan','On Time','Terlambat','Total','% On Time'],LM.map(m=>td([m,sm(m,3),sm(m,4),sm(m,3)+sm(m,4),pc(ot(m))]))),'Status per titik tujuan dari sheet Deliveree Time, dihubungkan lewat Booking ID.')+
- sec('5. Detail Biaya Pengiriman per '+pl,`<div class=ctl style="margin-bottom:8px"><button data-lv=a style="${prim?'':'background:var(--ac);color:#fff'}">Per Area</button><button data-lv=v style="${prim?'background:var(--ac);color:#fff':''}">Per Jenis Kendaraan</button></div>`+dtbl(prim,pl,null,true)+(sel?`<h3 style="margin:14px 0 6px">Rincian ${sl} untuk ${pl} "${esc(sel)}"</h3>`+dtbl(1-prim,sl,x=>x[prim]===sel,false):''),`Klik salah satu ${pl.toLowerCase()} untuk melihat rincian per ${sl.toLowerCase()}. Klik lagi untuk menutup.`)+
+ sec('5. Detail Biaya Pengiriman per '+pl,`<div class=ctl style="margin-bottom:8px"><button data-lv=a style="${prim?'':'background:var(--ac);color:#fff'}">Per Area</button><button data-lv=v style="${prim?'background:var(--ac);color:#fff':''}">Per Jenis Kendaraan</button></div>`+dtbl(prim,pl,null,true)+'',`Klik baris ${pl.toLowerCase()} atau batang grafik di atas untuk membuka detail (per ${sl.toLowerCase()} dan daftar pengiriman) dalam pop up.`)+
  sec('6. LOG-Non Reguler — Rekap per Area Tujuan',tw(['Area Tujuan',`${A} Pengiriman`,`${A} Biaya`,`${A} Qty`,`${A} Berat`,`${B} Pengiriman`,`${B} Biaya`,`${B} Qty`,`${B} Berat`,'Δ Biaya'],nks.map(k=>nrow(k,NA[0].get(k)||nz,NA[1].get(k)||nz)).concat(nrow('<b>Total</b>',nsum(0),nsum(1)))))+
  sec('7. Detail Pengiriman Non Reguler',`<div class=ctl>${MS.map((m,n)=>`<button data-np="${m}" style="padding:8px 14px;border-left:4px solid ${CL[n]}">🔍 Lihat detail pengiriman ${m} (${NRR[m].length} pengiriman)</button>`).join('')}</div>`,'Klik tombol untuk membuka detail pengiriman dalam pop up.')}
 
@@ -286,13 +314,32 @@ function vInv(JS){
  const P2=[['SMU % Gross Sales','pcg',1],['Stok Awal % Gross Sales','pa'],['Stok Akhir % Gross Sales','pe'],['Rata-rata Stok % Gross Sales','pv'],['Selisih Bahan Baku % Gross Sales','ps',1],['Waste % Gross Sales','ww',1],['Waste Rate (÷Penerimaan)','wr',1]];
  const cl=o=>[fm(o.a),fm(o.e),fm(o.avg),fm(o.g),fm(o.c),pc(o.pcg),pc(o.pe),pc(o.ps),d2(o.itr),d1(o.dio1),fm(o.dc),d1(o.dio2)].map(x=>`<td>${x}</td>`).join('');
  const H=m=>['Stok Awal','Stok Akhir','Rata² Stok','Gross Sales','SMU','SMU % GS','Stok Akhir % GS','Selisih BB % GS','ITR','DIO (÷ITR)','Daily SMU','DIO (Daily SMU)'].map(h=>m+' '+h);
- const t12=rows.slice(0,12),bar=(id,k)=>ch(id,{data:{labels:t12.map(r=>r.n),datasets:[A,B].map((m,i)=>({label:m,data:t12.map(r=>(i?r.b:r.a)[k]),backgroundColor:CL[i]}))}});
- JS.push(()=>{bar('i1','dio2');bar('i2','itr');
+ const t12=rows.slice(0,12),bar=(id,k)=>ch(id,{data:{labels:t12.map(r=>r.n),datasets:[A,B].map((m,i)=>({label:m,data:t12.map(r=>(i?r.b:r.a)[k]),backgroundColor:CL[i]}))},options:{onClick:clk(n=>RK.inv(n,k==='itr'?'itr':'dio'))}});
+
+ const rk=(kind,title,note,key,sort,MP,cols)=>{const A2=MP[0],B2=MP[1],names=[...new Set([...A2.keys(),...B2.keys()])],g=(M,n)=>{const x=M.get(n);return x&&x[sort]!=null&&isFinite(x[sort])?x[sort]:-1};
+  names.sort((x,y)=>g(B2,y)-g(B2,x)||g(A2,y)-g(A2,x));
+  const bt=(s,l)=>`<button data-rk="${kind}" data-key="${esc(key)}" data-sort="${s}" style="${sort===s?'background:var(--ac);color:#fff':''}">${l}</button>`,cells=(M,n)=>{const x=M.get(n);return cols.map(c=>`<td>${x?c[1](x):'–'}</td>`).join('')};
+  $('#mb').innerHTML=`<button class=x>×</button><h3>${title}: ${esc(key)}</h3><p class=sub>${note}</p><div class=ctl style="margin-bottom:8px">Urutkan: ${bt('dio','DIO tertinggi')}${bt('itr','ITR tertinggi')}</div>`+tw(['#','Product',...cols.map(c=>A+' '+c[0]),...cols.map(c=>B+' '+c[0])],names.slice(0,300).map((n,i)=>`<tr><td>${i+1}</td><td>${esc(n)}</td>${cells(A2,n)}${cells(B2,n)}</tr>`))+(names.length>300?'<p class=sub>Menampilkan 300 product teratas.</p>':'');
+  $('#modal').classList.add('show')};
+ const pr=(key,m)=>{const M=new Map(),o=p=>{let x=M.get(p);if(!x)M.set(p,x={a:0,e:0,c:0});return x};
+  snap('SOA',m).filter(f=>f[KD]===key).forEach(f=>o(f.p).a+=f.v);snap('SOZ',m).filter(f=>f[KD]===key).forEach(f=>o(f.p).e+=f.v);
+  FK.SMU.forEach(f=>{if(f.d.startsWith(m)&&ok(f)&&f[KD]===key)o(f.p).c+=f.v});
+  return new Map([...M].map(([p,x])=>{const y=fin(x,m);return[p,{...y,dio:y.dio2}]}))};
+ RK.inv=(key,sort)=>rk('inv','Peringkat DIO/ITR per Product — '+lab,`Basis Value (Rp), outlet saja. Per product: ITR = SMU ÷ rata² stok; DIO = rata² stok ÷ (SMU ÷ hari bulan). Diurutkan berdasarkan ${B}.`,key,sort||'dio',MS.map(m=>pr(key,m)),[['Stok Awal',x=>fm(x.a)],['Stok Akhir',x=>fm(x.e)],['SMU',x=>fm(x.c)],['ITR',x=>d2(x.itr)],['DIO',x=>d1(x.dio)]]);
+ const wok=f=>(!S.fp||f.p===S.fp)&&(!S.fb||f.b===S.fb)&&(S.cat==='all'||f.c===S.cat);
+ const WA=MS.map(m=>{const M=new Map();FK.WHF.forEach(f=>{if(!f.d.startsWith(m)||!wok(f))return;const x=M.get(f.b)||{q:0,v:0,qd:0,vd:0};x.q+=f.q;x.v+=f.v;x.qd+=f.qd;x.vd+=f.vd;M.set(f.b,x)});return M});
+ const wdio=x=>x?(x.v>0?x.vd/x.v:x.q>0?x.qd/x.q:null):null,witr=(x,m)=>{const d=wdio(x);return d>0?dy(m)/d:null};
+ const wp=(w,m)=>{const M=new Map();FK.WHF.forEach(f=>{if(f.b!==w||!f.d.startsWith(m)||!wok(f))return;const x=M.get(f.p)||{q:0,v:0,qd:0,vd:0,g:0,s:0};x.q+=f.q;x.v+=f.v;x.qd+=f.qd;x.vd+=f.vd;if(f.src==='STF')x.s+=f.q;else x.g+=f.q;M.set(f.p,x)});M.forEach(x=>{x.dio=x.q?x.qd/x.q:null;x.itr=x.dio>0?dy(m)/x.dio:null});return M};
+ RK.wh=(key,sort)=>rk('wh','Peringkat DIO/ITR Warehouse per Product','FIFO: GR dan STF diterima di Warehouse → keluar lewat GR Outlet dari gudang ini atau STF antar gudang. Per product: DIO = rata² (tertimbang qty) lama barang di gudang; ITR = hari bulan ÷ DIO. Bulan = tanggal barang keluar. Diurutkan berdasarkan '+B+'.',key,sort||'dio',MS.map(m=>wp(key,m)),[['Qty Keluar',x=>fm(x.q)],['via GR Outlet',x=>fm(x.g)],['via STF',x=>fm(x.s)],['ITR',x=>d2(x.itr)],['DIO',x=>d1(x.dio)]]);
+ const wn=[...new Set([...WA[0].keys(),...WA[1].keys()])].sort((p,q)=>((WA[1].get(q)||{v:0}).v)-((WA[1].get(p)||{v:0}).v)||((WA[0].get(q)||{v:0}).v)-((WA[0].get(p)||{v:0}).v));
+ const whC=()=>{if(!wn.length)return;const wb=(id,fn)=>ch(id,{data:{labels:wn,datasets:MS.map((m,i)=>({label:m,data:wn.map(n=>fn(WA[i].get(n),m)),backgroundColor:CL[i]}))},options:{onClick:clk(n=>RK.wh(n,id==='w2'?'itr':'dio'))}});wb('w1',(x,m)=>wdio(x));wb('w2',(x,m)=>witr(x,m))};
+ const WHS=sec('5. DIO & ITR Warehouse (FIFO)',wn.length?`<div class=two><div><h3>DIO per Warehouse (hari)</h3>${cv('w1')}</div><div><h3>ITR per Warehouse (x)</h3>${cv('w2')}</div></div>`+tw(['Warehouse',...MS.flatMap(m=>[m+' Nilai Keluar',m+' DIO',m+' ITR']),'Δ DIO'],wn.map(n=>{const a=WA[0].get(n),b=WA[1].get(n);return `<tr data-wh="${esc(n)}" style="cursor:pointer"><td>${esc(n)}</td>${[a,b].map((x,i)=>`<td>${fm(x?x.v:0)}</td><td>${d1(wdio(x))}</td><td>${d2(witr(x,MS[i]))}</td>`).join('')}<td>${dlt(wdio(a),wdio(b),1)}</td></tr>`})):'<div class=warn>Belum ada data: butuh GR/STF diterima di Warehouse, serta GR Outlet berasal dari Warehouse tersebut atau STF antar gudang.</div>','Lot masuk = GR dan STF yang diterima di Warehouse. Barang keluar = GR Outlet yang dikirim dari gudang terkait + STF antar gudang. Tiap qty keluar dipasangkan ke GR masuk tertua (FIFO). DIO = rata² lama barang di gudang (tertimbang nilai); ITR = hari bulan ÷ DIO. Bulan dihitung dari tanggal barang keluar. Klik batang grafik atau baris tabel untuk peringkat product.');
+ JS.push(()=>{bar('i1','dio2');bar('i2','itr');whC();
   ch('i3',{data:{labels:MS,datasets:[{label:'Gross Sales',backgroundColor:'#3d8bd9',data:t.map(x=>x.g)},{label:'SMU',backgroundColor:'#e8833a',data:t.map(x=>x.c)}]},options:{plugins:{tooltip:{callbacks:{label:c=>c.dataset.label==='Gross Sales'?`Gross Sales: ${fm(c.parsed.y)}`:`SMU: ${fm(c.parsed.y)} (${pc(t[c.dataIndex].pcg)} dari Gross Sales)`,afterBody:it=>{const x=t[it[0].dataIndex];return['Stok Awal ÷ GS: '+pc(x.pa),'Stok Akhir ÷ GS: '+pc(x.pe),'Selisih BB ÷ GS: '+pc(x.ps)]}}}}}})});
  return sec('1. Ringkasan Inventory Health',`<div class=cmp><label>Bulan A <select data-s=A>${opts(A)}</select></label><label>Bulan B <select data-s=B>${opts(B)}</select></label></div><div class=kg>${kc('Gross Sales','g',fm)}${kc('SMU','c',fm,1)}${kc('SMU % Gross Sales','pcg',pc,1,1)}${kc('Selisih Bahan Baku % GS','ps',pc,1,1)}${kc('Stok Awal Bulan','a',fm)}${kc('Stok Akhir Bulan','e',fm)}${kc('Stok Akhir % Gross Sales','pe',pc,0,1)}${kc('Rata-rata Stok','avg',fm)}${kc('Waste % Gross Sales','ww',pc,1,1)}${kc('Waste Rate (÷Penerimaan)','wr',pc,1,1)}${kc('Daily SMU','dc',fm)}${kc('ITR (x)','itr',d2)}${kc('DIO (÷ITR) hari','dio1',d1,1)}${kc('DIO (Daily SMU) hari','dio2',d1,1)}</div>`,'Basis Outlet (Gross Sales hanya ada di Outlet). SMU = Value SMU. Stok = Value SO Awal/SO Akhir (opname terakhir tiap Branch per bulan). Rata² stok = (Awal+Akhir)÷2; ITR = SMU ÷ rata² stok; DIO (÷ITR) = hari bulan ÷ ITR; DIO (Daily SMU) = rata² stok ÷ (SMU ÷ hari bulan). Waste Rate = Waste ÷ penerimaan (GR + STF terima + CP). Filter Branch, AM, Kategori, Product berlaku.')+
- sec('2. Grafik','<div class=two><div><h3>SMU vs Gross Sales</h3>'+cv('i3')+'</div><div><h3>DIO per '+lab+' (hari) — Top 12 SMU '+B+'</h3>'+cv('i1')+'</div><div><h3>ITR per '+lab+' (x) — Top 12 SMU '+B+'</h3>'+cv('i2')+'</div></div>','Arahkan kursor pada grafik SMU untuk melihat % terhadap Gross Sales.')+
+ sec('2. Grafik','<div class=two><div><h3>SMU vs Gross Sales</h3>'+cv('i3')+'</div><div><h3>DIO per '+lab+' (hari) — Top 12 SMU '+B+'</h3>'+cv('i1')+'</div><div><h3>ITR per '+lab+' (x) — Top 12 SMU '+B+'</h3>'+cv('i2')+'</div></div>','Arahkan kursor pada grafik SMU untuk melihat % terhadap Gross Sales. Klik batang '+lab+' pada grafik DIO atau ITR untuk membuka peringkat DIO/ITR tertinggi per product dalam pop up.')+
  sec('3. Rekap Bulanan',tw(['Metrik',A,B,'Δ'],R2.map(([l,k,g])=>`<tr><td>${l}</td><td>${g(t[0][k])}</td><td>${g(t[1][k])}</td><td>${dlt(t[0][k],t[1][k],k==='dio1'||k==='dio2')}</td></tr>`).concat(P2.map(([l,k,bad])=>`<tr><td>${l}</td><td>${pc(t[0][k])}</td><td>${pc(t[1][k])}</td><td>${dpp(t[0][k],t[1][k],bad)}</td></tr>`))))+
- sec('4. Detail SMU vs Gross Sales, ITR & DIO per '+lab,tw([lab,...H(A),...H(B),'Δ SMU % GS','Δ DIO'],rows.map(({n,a,b})=>`<tr><td>${esc(n)}</td>${cl(a)}${cl(b)}<td>${dpp(a.pcg,b.pcg,1)}</td><td>${dlt(a.dio2,b.dio2,1)}</td></tr>`)))}
+ sec('4. Detail SMU vs Gross Sales, ITR & DIO per '+lab,tw([lab,...H(A),...H(B),'Δ SMU % GS','Δ DIO'],rows.map(({n,a,b})=>`<tr><td>${esc(n)}</td>${cl(a)}${cl(b)}<td>${dpp(a.pcg,b.pcg,1)}</td><td>${dlt(a.dio2,b.dio2,1)}</td></tr>`)))+WHS}
 
 /* ============ POPUP ============ */
 const PK={supply:['GRWH','GTR','GD','GR','CP','SMU'],waste:['WASTE','GRIN','CP','STFO','STFD','SMU'],logi:['REG','TOL','WAIT'],inv:['SMU']};
@@ -316,7 +363,9 @@ function render(fail){$('#tabs').innerHTML=Object.entries(TABS).map(([k,v])=>`<b
  if(!FK.SMU||!FK.SMU.length){$('#view').innerHTML=`<section><div class=warn>Belum ada data. Pastikan setiap Spreadsheet dibagikan “Anyone with the link – Viewer”, ID sudah diisi pada CFG di index.html, atau unggah file .xlsx sampel (tombol kanan atas).${fail?` ${fail} sheet gagal dimuat (cek Console).`:''}</div></section>`;return}
  const JS=[];$('#view').innerHTML=TABS[S.tab][1](JS);JS.forEach(f=>f())}
 document.addEventListener('click',e=>{const np=e.target.closest('[data-np]');if(np){const m=np.dataset.np;$('#mb').innerHTML=`<button class=x>×</button><h3>Detail Pengiriman Non Reguler — ${esc(m)}</h3><p class=sub>${(LOGI_POP[m]?'':'Tidak ada data')}</p>${LOGI_POP[m]||''}`;$('#modal').classList.add('show');return}
- const lv=e.target.closest('[data-lv]');if(lv){S.lv=lv.dataset.lv;S.lsel=null;render();return}const ck=e.target.closest('tr[data-ck]');if(ck){S.lsel=S.lsel===ck.dataset.ck?null:ck.dataset.ck;render();return}
+ const rkb=e.target.closest('[data-rk]');if(rkb){RK[rkb.dataset.rk](rkb.dataset.key,rkb.dataset.sort);return}
+ const whr=e.target.closest('tr[data-wh]');if(whr){RK.wh(whr.dataset.wh,'dio');return}
+ const lv=e.target.closest('[data-lv]');if(lv){S.lv=lv.dataset.lv;S.lsel=null;render();return}const ck=e.target.closest('tr[data-ck]');if(ck){LP.reg(S.lv==='v'?1:0,ck.dataset.ck);return}
  const t=e.target.closest('[data-t]');if(t){S.tab=t.dataset.t;render();return}
  const tr=e.target.closest('tr[data-k]');if(tr){const kd=tr.dataset.kd;pop(kd?kd.split(','):PK[S.tab],kd?'b':S.dim,decodeURIComponent(tr.dataset.k));return}
  if(e.target.matches('.x,#modal'))$('#modal').classList.remove('show')});
